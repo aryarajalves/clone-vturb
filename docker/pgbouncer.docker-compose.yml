@@ -1,0 +1,72 @@
+version: "3.8"
+
+# ==============================================================================
+# Stack Isolada do PgBouncer (Compartilhado entre múltiplas aplicações no Swarm)
+# ==============================================================================
+# Como subir (Docker Swarm):
+#   docker stack deploy -c docker/pgbouncer.docker-compose.yml pgbouncer
+#
+# Como conectar as aplicações (ex: Smart VSL e outros sistemas na mesma rede):
+#   DATABASE_URL=postgresql://<usuario>:<senha>@pgbouncer:6432/<nome_do_banco>
+# ==============================================================================
+
+services:
+  pgbouncer:
+    image: edoburu/pgbouncer:v1.23.1-p3
+    hostname: "{{.Service.Name}}.{{.Task.Slot}}"
+    networks:
+      - network_swarm_public
+    environment:
+      # Endereço e porta do servidor PostgreSQL real (na rede Swarm ou IP/host externo)
+      - DB_HOST=${PGBOUNCER_DB_HOST:-postgres}
+      - DB_PORT=${PGBOUNCER_DB_PORT:-5432}
+      - DB_USER=${PGBOUNCER_DB_USER:-postgres}
+      - DB_PASSWORD=${PGBOUNCER_DB_PASSWORD}
+      # "*" permite rotear vários bancos diferentes do mesmo PostgreSQL por um único PgBouncer
+      - DB_NAME=${PGBOUNCER_DB_NAME:-*}
+
+      # Porta padrão de escuta do PgBouncer dentro da rede Docker
+      - LISTEN_PORT=${PGBOUNCER_LISTEN_PORT:-6432}
+
+      # Modo de pooling recomendado para alta escala (multiplexa conexões por transação)
+      - POOL_MODE=${PGBOUNCER_POOL_MODE:-transaction}
+
+      # Limites de conexão e controle de recursos
+      - MAX_CLIENT_CONN=${PGBOUNCER_MAX_CLIENT_CONN:-1000}
+      - DEFAULT_POOL_SIZE=${PGBOUNCER_DEFAULT_POOL_SIZE:-25}
+      - MIN_POOL_SIZE=${PGBOUNCER_MIN_POOL_SIZE:-5}
+      - RESERVE_POOL_SIZE=${PGBOUNCER_RESERVE_POOL_SIZE:-5}
+      - RESERVE_POOL_TIMEOUT=${PGBOUNCER_RESERVE_POOL_TIMEOUT:-3}
+      - MAX_DB_CONNECTIONS=${PGBOUNCER_MAX_DB_CONNECTIONS:-50}
+
+      # Timeouts de higiene de conexões
+      - SERVER_IDLE_TIMEOUT=${PGBOUNCER_SERVER_IDLE_TIMEOUT:-60}
+      - SERVER_LIFETIME=${PGBOUNCER_SERVER_LIFETIME:-3600}
+      - QUERY_WAIT_TIMEOUT=${PGBOUNCER_QUERY_WAIT_TIMEOUT:-30}
+      - CLIENT_IDLE_TIMEOUT=${PGBOUNCER_CLIENT_IDLE_TIMEOUT:-0}
+
+      # Compatibilidade com PostgreSQL 14+ (scram-sha-256) e drivers Python/Node
+      - AUTH_TYPE=${PGBOUNCER_AUTH_TYPE:-scram-sha-256}
+      - IGNORE_STARTUP_PARAMETERS=extra_float_digits
+      - ADMIN_USERS=${PGBOUNCER_ADMIN_USERS:-postgres}
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -p ${PGBOUNCER_LISTEN_PORT:-6432} || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    deploy:
+      mode: replicated
+      replicas: 1
+      placement:
+        constraints:
+          - node.role == manager
+      resources:
+        limits:
+          cpus: "0.5"
+          memory: 256M
+
+networks:
+  network_swarm_public:
+    external: true
+    name: network_swarm_public

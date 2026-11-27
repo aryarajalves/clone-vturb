@@ -23,6 +23,48 @@ export function useVideoTelemetry({
   const pitchDelaySent = useRef(false)
   const impressionSent = useRef(false)
   const pixelsInitialized = useRef(false)
+  const lastReportedWatchSecRef = useRef(0)
+  const latestWatchSecRef = useRef(0)
+  const partCrossedSentRef = useRef<Record<string, boolean>>({})
+  const isSmartMutedRef = useRef(false)
+  const leadDataRef = useRef(leadData)
+
+  useEffect(() => {
+    leadDataRef.current = leadData
+  }, [leadData])
+
+  useEffect(() => {
+    const flushWatchProgress = () => {
+      if (isSmartMutedRef.current) return
+      const latestSec = latestWatchSecRef.current
+      if (latestSec > lastReportedWatchSecRef.current) {
+        lastReportedWatchSecRef.current = latestSec
+        sendTelemetryEvent(
+          videoId,
+          {
+            event_type: 'watch_progress',
+            watch_time_seconds: latestSec,
+            session_id: visitorId,
+            ...leadDataRef.current,
+          },
+          { useBeacon: true }
+        )
+      }
+    }
+
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'hidden') {
+        flushWatchProgress()
+      }
+    }
+
+    document.addEventListener('visibilitychange', handleVisibilityChange)
+    window.addEventListener('pagehide', flushWatchProgress)
+    return () => {
+      document.removeEventListener('visibilitychange', handleVisibilityChange)
+      window.removeEventListener('pagehide', flushWatchProgress)
+    }
+  }, [videoId, visitorId])
 
   useEffect(() => {
     if (video?.player_settings?.tracking_pixels?.enabled && !pixelsInitialized.current) {
@@ -49,9 +91,47 @@ export function useVideoTelemetry({
   }
 
   const handleTimeUpdateProgress = (current: number, total: number, isSmartAutoplaying = false) => {
+    isSmartMutedRef.current = isSmartAutoplaying
     // Enquanto estiver apenas rodando mudo atrás da capa do Smart Autoplay ("Clique para Ouvir"),
     // não contabiliza retenção nem alcance de oferta (CTA) antes de o lead clicar para assistir.
     if (!video || isSmartAutoplaying) return
+
+    if (current > 0) {
+      const currentWholeSec = Math.floor(current)
+      if (currentWholeSec > latestWatchSecRef.current) {
+        latestWatchSecRef.current = currentWholeSec
+      }
+
+      let sentPartCrossing = false
+      const vslParts = video.player_settings?.vsl_parts || []
+      for (const part of vslParts) {
+        const partStart = Number(part.start_seconds) || 0
+        const partKey = `${part.id || part.name}-${partStart}`
+        if (partStart > 0 && current >= partStart && !partCrossedSentRef.current[partKey]) {
+          partCrossedSentRef.current[partKey] = true
+          if (!sentPartCrossing && currentWholeSec > lastReportedWatchSecRef.current) {
+            lastReportedWatchSecRef.current = currentWholeSec
+            sentPartCrossing = true
+            sendTelemetryEvent(videoId, {
+              event_type: 'watch_progress',
+              watch_time_seconds: currentWholeSec,
+              session_id: visitorId,
+              ...leadData,
+            })
+          }
+        }
+      }
+
+      if (!sentPartCrossing && currentWholeSec - lastReportedWatchSecRef.current >= 15) {
+        lastReportedWatchSecRef.current = currentWholeSec
+        sendTelemetryEvent(videoId, {
+          event_type: 'watch_progress',
+          watch_time_seconds: currentWholeSec,
+          session_id: visitorId,
+          ...leadData,
+        })
+      }
+    }
 
     if (total > 0) {
       const pct = (current / total) * 100

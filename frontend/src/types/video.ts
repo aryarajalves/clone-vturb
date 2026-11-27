@@ -69,6 +69,27 @@ export interface ChaptersSettings {
   items: ChapterItem[]
 }
 
+export interface VslPartConfig {
+  id: string
+  name: string
+  start_seconds: number
+  is_offer?: boolean
+  color?: string
+}
+
+export interface VslPartMetric {
+  id: string
+  name: string
+  start_seconds: number
+  end_seconds: number | null
+  start_formatted: string
+  end_formatted: string | null
+  is_offer: boolean
+  color?: string | null
+  audience_reached: number
+  retention_percent: number
+}
+
 export interface PlayerSettings {
   primary_color: string
   autoplay: boolean
@@ -92,6 +113,7 @@ export interface PlayerSettings {
   domain_protection?: DomainProtectionSettings
   controls_config?: PlayerControlsConfig
   chapters?: ChaptersSettings
+  vsl_parts?: VslPartConfig[]
   transparent_background?: boolean
   remove_black_bars?: boolean
   fit_mode?: 'cover' | 'contain'
@@ -155,6 +177,7 @@ export interface VideoMetrics {
   hourly_distribution?: HourlyMetric[]
   peak_hour?: PeakHour | null
   cta_metric?: CtaMetric | null
+  vsl_parts_metrics?: VslPartMetric[]
 }
 
 export interface VideoLead {
@@ -179,6 +202,10 @@ export interface VideoLeadsResponse {
   total_leads: number
   leads_reached_cta: number
   leads: VideoLead[]
+  page?: number | null
+  page_size?: number | null
+  total_pages?: number | null
+  avg_retention_percent?: number
 }
 
 export interface VideoLeadPlayPayload {

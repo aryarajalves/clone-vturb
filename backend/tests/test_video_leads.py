@@ -152,3 +152,48 @@ def test_filter_leads_by_period():
     assert res_all.status_code == 200
     assert res_all.json()["total_leads"] == 1
 
+
+def test_leads_backend_pagination_and_search():
+    video_res = client.post("/videos/", json={
+        "title": "VSL Paginacao Leads",
+        "video_url": "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/BigBuckBunny.mp4",
+        "duration": 100.0,
+    })
+    assert video_res.status_code == 201
+    video_id = video_res.json()["id"]
+
+    for idx, name in enumerate(["Ana Silva", "Bruno Costa", "Carla Souza"]):
+        client.post("/videos/lead-event", json={
+            "event": "vsl_play",
+            "video_id": video_id,
+            "name": name,
+            "phone": f"+55119999000{idx}",
+            "lead_id": f"lead-pag-{idx}",
+            "watch_time_seconds": 50.0,
+            "progress_percent": 50.0,
+        })
+
+    # Página 1 com 2 itens
+    page1 = client.get(f"/videos/{video_id}/leads?page=1&page_size=2")
+    assert page1.status_code == 200
+    d1 = page1.json()
+    assert d1["total_leads"] == 3
+    assert d1["page"] == 1
+    assert d1["page_size"] == 2
+    assert d1["total_pages"] == 2
+    assert d1["avg_retention_percent"] == 50.0
+    assert len(d1["leads"]) == 2
+
+    # Página 2 com 1 item restante
+    page2 = client.get(f"/videos/{video_id}/leads?page=2&page_size=2")
+    assert page2.status_code == 200
+    d2 = page2.json()
+    assert len(d2["leads"]) == 1
+
+    # Busca filtrada no backend
+    search_res = client.get(f"/videos/{video_id}/leads?search=Bruno&page=1&page_size=20")
+    assert search_res.status_code == 200
+    ds = search_res.json()
+    assert ds["total_leads"] == 1
+    assert ds["leads"][0]["name"] == "Bruno Costa"
+

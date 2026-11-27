@@ -28,6 +28,9 @@ FROM nginx:alpine
 # Remoção da configuração padrão do Nginx
 RUN rm -rf /etc/nginx/conf.d/default.conf
 
+# Cópia da configuração principal do Nginx com suporte a até 100.000 conexões
+COPY docker/frontend/nginx-main.conf /etc/nginx/nginx.conf
+
 # Cópia da configuração customizada com suporte a SPA e gzip
 COPY docker/frontend/nginx.conf /etc/nginx/conf.d/default.conf
 

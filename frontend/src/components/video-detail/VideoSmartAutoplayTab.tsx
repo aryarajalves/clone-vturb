@@ -25,7 +25,7 @@ export const VideoSmartAutoplayTab: React.FC<VideoSmartAutoplayTabProps> = ({
     subtext: 'Clique no botão abaixo para ativar o som',
     button_color: '#ef4444',
     button_text: 'CLIQUE PARA OUVIR',
-    restart_on_unmute: false,
+    restart_on_unmute: true,
     size: 'medium',
   }
 
@@ -36,7 +36,7 @@ export const VideoSmartAutoplayTab: React.FC<VideoSmartAutoplayTabProps> = ({
   const [subtext, setSubtext] = useState(current.subtext || 'Clique no botão abaixo para ativar o som')
   const [buttonColor, setButtonColor] = useState(current.button_color || '#ef4444')
   const [buttonText, setButtonText] = useState(current.button_text || 'CLIQUE PARA OUVIR')
-  const [restartOnUnmute, setRestartOnUnmute] = useState(Boolean(current.restart_on_unmute))
+  const [restartOnUnmute, setRestartOnUnmute] = useState(current.restart_on_unmute !== false)
   const [saving, setSaving] = useState(false)
 
   const handleToggle = async (newVal: boolean) => {

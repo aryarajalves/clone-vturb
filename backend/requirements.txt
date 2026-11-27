@@ -28,3 +28,7 @@ boto3>=1.34.0
 argon2-cffi>=23.1.0
 # Geração e validação de tokens JWT para autenticação segura
 pyjwt>=2.8.0
+# Cliente Redis para buffer de telemetria (write-behind) e cache distribuído
+redis>=5.0.0
+# Rate limiting de requisições na API FastAPI com suporte a memória ou Redis
+slowapi>=0.1.9

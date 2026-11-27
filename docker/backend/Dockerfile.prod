@@ -8,7 +8,8 @@ FROM python:3.11-slim as base
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     PIP_NO_CACHE_DIR=off \
-    PIP_DISABLE_PIP_VERSION_CHECK=on
+    PIP_DISABLE_PIP_VERSION_CHECK=on \
+    UVICORN_WORKERS=1
 
 WORKDIR /app
 
@@ -37,5 +38,5 @@ EXPOSE 8000
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
     CMD curl -f http://localhost:8000/health/ || exit 1
 
-# Inicialização com múltiplos workers Uvicorn para alta concorrência em produção
-CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--workers", "4", "--proxy-headers", "--forwarded-allow-ips", "*"]
+# Inicialização do Uvicorn com workers configuráveis via UVICORN_WORKERS (padrão: 1) e suporte a até 100.000 conexões/backlog
+CMD ["sh", "-c", "ulimit -n 100000 2>/dev/null || true; exec uvicorn app.main:app --host 0.0.0.0 --port 8000 --workers ${UVICORN_WORKERS:-1} --backlog 100000 --limit-concurrency 100000 --proxy-headers --forwarded-allow-ips '*'"]

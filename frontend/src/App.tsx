@@ -1,4 +1,4 @@
-import { useEffect, useState, useCallback } from 'react'
+import { useEffect, useState, useCallback, lazy, Suspense } from 'react'
 import { CheckCircle2 } from 'lucide-react'
 import type { Video } from './types/video'
 import type { User } from './types/auth'
@@ -15,16 +15,24 @@ import { Sidebar } from './components/Sidebar'
 import { VideoList } from './components/VideoList'
 import { DeleteConfirmModal } from './components/DeleteConfirmModal'
 import { EmbedPlayer } from './components/EmbedPlayer'
-import { VideoDetailView } from './components/video-detail/VideoDetailView'
-import { VideoCreateView } from './components/video-create/VideoCreateView'
-import { LoginView } from './components/auth/LoginView'
-import { UserManagementView } from './components/users/UserManagementView'
-import { AcceptInviteView } from './components/auth/AcceptInviteView'
-import { ResetPasswordView } from './components/auth/ResetPasswordView'
-import { BackupManagementView } from './components/backup/BackupManagementView'
-import { VideoPreviewTestPage } from './components/preview/VideoPreviewTestPage'
-import { DocumentationView } from './components/docs'
 import './App.css'
+
+// Carregamento sob demanda das telas administrativas/secundárias para manter o bundle de /embed/:id enxuto
+const VideoDetailView = lazy(() => import('./components/video-detail/VideoDetailView').then((m) => ({ default: m.VideoDetailView })))
+const VideoCreateView = lazy(() => import('./components/video-create/VideoCreateView').then((m) => ({ default: m.VideoCreateView })))
+const LoginView = lazy(() => import('./components/auth/LoginView').then((m) => ({ default: m.LoginView })))
+const UserManagementView = lazy(() => import('./components/users/UserManagementView').then((m) => ({ default: m.UserManagementView })))
+const AcceptInviteView = lazy(() => import('./components/auth/AcceptInviteView').then((m) => ({ default: m.AcceptInviteView })))
+const ResetPasswordView = lazy(() => import('./components/auth/ResetPasswordView').then((m) => ({ default: m.ResetPasswordView })))
+const BackupManagementView = lazy(() => import('./components/backup/BackupManagementView').then((m) => ({ default: m.BackupManagementView })))
+const VideoPreviewTestPage = lazy(() => import('./components/preview/VideoPreviewTestPage').then((m) => ({ default: m.VideoPreviewTestPage })))
+const DocumentationView = lazy(() => import('./components/docs').then((m) => ({ default: m.DocumentationView })))
+
+const lazyViewFallback = (
+  <div style={{ flex: 1, minHeight: '60vh', width: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', backgroundColor: '#f8fafc', color: '#64748b', fontSize: '0.95rem', fontWeight: 500, fontFamily: 'system-ui, -apple-system, sans-serif' }}>
+    <span>Carregando painel...</span>
+  </div>
+)
 
 function App() {
   const searchParams = new URLSearchParams(window.location.search)
@@ -52,7 +60,11 @@ function App() {
 
   // Página de teste público com scroll, textos e player flutuante
   if (previewVideoId) {
-    return <VideoPreviewTestPage videoId={previewVideoId} />
+    return (
+      <Suspense fallback={lazyViewFallback}>
+        <VideoPreviewTestPage videoId={previewVideoId} />
+      </Suspense>
+    )
   }
 
   const inviteToken =
@@ -102,29 +114,33 @@ function App() {
   // Página pública de cadastro via convite
   if (inviteToken) {
     return (
-      <AcceptInviteView
-        token={inviteToken}
-        onSuccess={() => {
-          window.location.href = '/'
-        }}
-        showToast={showToast}
-      />
+      <Suspense fallback={lazyViewFallback}>
+        <AcceptInviteView
+          token={inviteToken}
+          onSuccess={() => {
+            window.location.href = '/'
+          }}
+          showToast={showToast}
+        />
+      </Suspense>
     )
   }
 
   // Página pública de redefinição de senha
   if (resetToken) {
     return (
-      <ResetPasswordView
-        token={resetToken}
-        onSuccess={() => {
-          window.location.href = '/'
-        }}
-        onCancel={() => {
-          window.location.href = '/'
-        }}
-        showToast={showToast}
-      />
+      <Suspense fallback={lazyViewFallback}>
+        <ResetPasswordView
+          token={resetToken}
+          onSuccess={() => {
+            window.location.href = '/'
+          }}
+          onCancel={() => {
+            window.location.href = '/'
+          }}
+          showToast={showToast}
+        />
+      </Suspense>
     )
   }
 
@@ -273,7 +289,9 @@ function App() {
             {toastMessage}
           </div>
         )}
-        <LoginView onLoginSuccess={handleLoginSuccess} />
+        <Suspense fallback={lazyViewFallback}>
+          <LoginView onLoginSuccess={handleLoginSuccess} />
+        </Suspense>
       </>
     )
   }
@@ -378,67 +396,69 @@ function App() {
         )}
 
         {/* Alternância entre Tela de Lista, Painel de Criação, Gerenciamento de Vídeo, Documentação, Gestão de Usuários ou Backup */}
-        {selectedVideo ? (
-          <VideoDetailView
-            video={selectedVideo}
-            onBack={() => setSelectedVideo(null)}
-            onUpdateVideo={(updated) => {
-              setVideos((prev) => prev.map((v) => (v.id === updated.id ? updated : v)))
-              setSelectedVideo(updated)
-            }}
-            showToast={showToast}
-          />
-        ) : isCreatingVideo ? (
-          <VideoCreateView
-            onBack={() => setIsCreatingVideo(false)}
-            onSuccess={(newVideo) => {
-              setVideos((prev) => [newVideo, ...prev])
-              setIsCreatingVideo(false)
-              setSelectedVideo(newVideo)
-              showToast(`Vídeo "${newVideo.title}" criado com sucesso!`)
-            }}
-            showToast={showToast}
-          />
-        ) : currentTab === 'docs' ? (
-          <DocumentationView
-            onBack={() => {
-              setCurrentTab('videos')
-              localStorage.setItem('vturb_current_tab', 'videos')
-            }}
-          />
-        ) : currentTab === 'users' && (currentUser?.is_super_admin || currentUser?.role === 'admin') ? (
-          <UserManagementView currentUser={currentUser} showToast={showToast} />
-        ) : currentTab === 'backups' && currentUser?.is_super_admin ? (
-          <BackupManagementView showToast={showToast} />
-        ) : (
-          <main style={{ flex: 1, padding: '2rem 3rem', width: '100%', minWidth: 0, boxSizing: 'border-box', height: '100%', overflowY: 'auto' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.5rem' }}>
-              <h2
-                data-testid="page-title"
-                style={{
-                  fontSize: '1.5rem',
-                  fontWeight: 700,
-                  color: '#1e293b',
-                  margin: 0,
-                }}
-              >
-                Meus vídeos
-              </h2>
-              <span style={{ fontSize: '0.875rem', color: '#64748b' }}>
-                {videos.length} {videos.length === 1 ? 'vídeo encontrado' : 'vídeos encontrados'}
-              </span>
-            </div>
-
-            <VideoList
-              videos={videos}
-              loading={loading}
-              onDelete={(v) => setVideoToDelete(v)}
-              onBulkDelete={(toDelete) => setBulkVideosToDelete(toDelete)}
-              onEdit={(v) => setSelectedVideo(v)}
-              onOpenImport={() => setIsCreatingVideo(true)}
+        <Suspense fallback={lazyViewFallback}>
+          {selectedVideo ? (
+            <VideoDetailView
+              video={selectedVideo}
+              onBack={() => setSelectedVideo(null)}
+              onUpdateVideo={(updated) => {
+                setVideos((prev) => prev.map((v) => (v.id === updated.id ? updated : v)))
+                setSelectedVideo(updated)
+              }}
+              showToast={showToast}
             />
-          </main>
-        )}
+          ) : isCreatingVideo ? (
+            <VideoCreateView
+              onBack={() => setIsCreatingVideo(false)}
+              onSuccess={(newVideo) => {
+                setVideos((prev) => [newVideo, ...prev])
+                setIsCreatingVideo(false)
+                setSelectedVideo(newVideo)
+                showToast(`Vídeo "${newVideo.title}" criado com sucesso!`)
+              }}
+              showToast={showToast}
+            />
+          ) : currentTab === 'docs' ? (
+            <DocumentationView
+              onBack={() => {
+                setCurrentTab('videos')
+                localStorage.setItem('vturb_current_tab', 'videos')
+              }}
+            />
+          ) : currentTab === 'users' && (currentUser?.is_super_admin || currentUser?.role === 'admin') ? (
+            <UserManagementView currentUser={currentUser} showToast={showToast} />
+          ) : currentTab === 'backups' && currentUser?.is_super_admin ? (
+            <BackupManagementView showToast={showToast} />
+          ) : (
+            <main style={{ flex: 1, padding: '2rem 3rem', width: '100%', minWidth: 0, boxSizing: 'border-box', height: '100%', overflowY: 'auto' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.5rem' }}>
+                <h2
+                  data-testid="page-title"
+                  style={{
+                    fontSize: '1.5rem',
+                    fontWeight: 700,
+                    color: '#1e293b',
+                    margin: 0,
+                  }}
+                >
+                  Meus vídeos
+                </h2>
+                <span style={{ fontSize: '0.875rem', color: '#64748b' }}>
+                  {videos.length} {videos.length === 1 ? 'vídeo encontrado' : 'vídeos encontrados'}
+                </span>
+              </div>
+
+              <VideoList
+                videos={videos}
+                loading={loading}
+                onDelete={(v) => setVideoToDelete(v)}
+                onBulkDelete={(toDelete) => setBulkVideosToDelete(toDelete)}
+                onEdit={(v) => setSelectedVideo(v)}
+                onOpenImport={() => setIsCreatingVideo(true)}
+              />
+            </main>
+          )}
+        </Suspense>
       </div>
 
       {/* Modal de exclusão individual */}

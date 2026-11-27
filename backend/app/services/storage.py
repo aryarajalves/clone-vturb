@@ -17,10 +17,99 @@ logger = logging.getLogger("projetovturb")
 LOCAL_UPLOAD_DIR = Path(__file__).resolve().parent.parent.parent / "static" / "uploads"
 LOCAL_UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
 
+ALLOWED_UPLOAD_EXTENSIONS = {
+    ".mp4", ".webm", ".mov", ".m4v",
+    ".png", ".jpg", ".jpeg", ".webp", ".gif", ".svg",
+}
+
 
 class StorageService:
     def __init__(self):
         self._s3_client = None
+        self._cors_configured = False
+
+    def resolve_content_type(
+        self, original_filename: str, content_type: Optional[str] = None
+    ) -> str:
+        """Resolve o Content-Type do arquivo usando o informado ou inferindo pela extensão."""
+        if content_type:
+            return content_type
+        guessed_type, _ = mimetypes.guess_type(original_filename)
+        return guessed_type or "application/octet-stream"
+
+    def ensure_bucket_cors(self) -> None:
+        """Configura regra CORS no bucket S3/Backblaze B2 (best-effort, uma vez por processo)."""
+        if self._cors_configured:
+            return
+        try:
+            s3 = self.get_s3_client()
+            s3.put_bucket_cors(
+                Bucket=settings.BACKBLAZE_BUCKET_NAME.strip(),
+                CORSConfiguration={
+                    "CORSRules": [
+                        {
+                            "AllowedHeaders": ["*"],
+                            "AllowedMethods": ["PUT", "GET", "HEAD"],
+                            "AllowedOrigins": ["*"],
+                            "ExposeHeaders": ["ETag"],
+                            "MaxAgeSeconds": 3600,
+                        }
+                    ]
+                },
+            )
+            logger.info(
+                f"CORS configurado no bucket Backblaze B2: bucket={settings.BACKBLAZE_BUCKET_NAME.strip()}"
+            )
+        except Exception as exc:
+            logger.warning(
+                f"Não foi possível configurar CORS automaticamente no bucket B2: {exc}"
+            )
+        finally:
+            self._cors_configured = True
+
+    def create_presigned_upload(
+        self,
+        original_filename: str,
+        content_type: Optional[str] = None,
+        expires_in: int = 900,
+    ) -> Optional[dict]:
+        """Gera URL pré-assinada (PUT) para upload direto do navegador ao Backblaze B2."""
+        if not self.is_backblaze_configured():
+            return None
+
+        ext = Path(original_filename).suffix.lower()
+        unique_key = f"{uuid.uuid4()}{ext}"
+        resolved_ct = self.resolve_content_type(original_filename, content_type)
+        bucket = settings.BACKBLAZE_BUCKET_NAME.strip()
+
+        self.ensure_bucket_cors()
+
+        try:
+            s3 = self.get_s3_client()
+            upload_url = s3.generate_presigned_url(
+                "put_object",
+                Params={
+                    "Bucket": bucket,
+                    "Key": unique_key,
+                    "ContentType": resolved_ct,
+                },
+                ExpiresIn=expires_in,
+                HttpMethod="PUT",
+            )
+            public_url = self.build_public_url(unique_key)
+            logger.info(
+                f"Presigned URL gerada para upload direto: bucket={bucket}, key={unique_key}"
+            )
+            return {
+                "upload_url": upload_url,
+                "public_url": public_url,
+                "key": unique_key,
+                "content_type": resolved_ct,
+                "expires_in": expires_in,
+            }
+        except Exception as exc:
+            logger.error(f"Erro ao gerar presigned URL para Backblaze B2: {exc}")
+            return None
 
     def is_backblaze_configured(self) -> bool:
         """Verifica se todas as variáveis necessárias para o Backblaze B2 estão presentes."""
@@ -93,32 +182,26 @@ class StorageService:
         """
         ext = Path(original_filename).suffix.lower()
         unique_key = f"{uuid.uuid4()}{ext}"
-
-        if not content_type:
-            guessed_type, _ = mimetypes.guess_type(original_filename)
-            content_type = guessed_type or "application/octet-stream"
-
-        # Lê os bytes para memória garantindo que o fallback local funcione mesmo se o S3 fechar o stream
-        if hasattr(file_obj, "seek"):
-            try:
-                file_obj.seek(0)
-            except Exception:
-                pass
-
-        file_bytes = file_obj.read() if hasattr(file_obj, "read") else b""
+        content_type = self.resolve_content_type(original_filename, content_type)
 
         if self.is_backblaze_configured():
             try:
-                s3 = self.get_s3_client()
-                logger.info(f"Iniciando upload para Backblaze B2: bucket={settings.BACKBLAZE_BUCKET_NAME}, key={unique_key}")
+                if hasattr(file_obj, "seek"):
+                    try:
+                        file_obj.seek(0)
+                    except Exception:
+                        pass
 
-                extra_args = {"ContentType": content_type}
-                stream = io.BytesIO(file_bytes)
+                s3 = self.get_s3_client()
+                logger.info(
+                    f"Iniciando upload via streaming para Backblaze B2: bucket={settings.BACKBLAZE_BUCKET_NAME}, key={unique_key}"
+                )
+
                 s3.upload_fileobj(
-                    stream,
+                    file_obj,
                     settings.BACKBLAZE_BUCKET_NAME,
                     unique_key,
-                    ExtraArgs=extra_args
+                    ExtraArgs={"ContentType": content_type},
                 )
 
                 public_url = self.build_public_url(unique_key)
@@ -126,12 +209,20 @@ class StorageService:
                 return public_url
 
             except Exception as exc:
-                logger.error(f"Erro no upload para Backblaze B2: {exc}. Realizando fallback para armazenamento local.")
+                logger.error(
+                    f"Erro no upload para Backblaze B2: {exc}. Realizando fallback para armazenamento local."
+                )
 
-        # Fallback para armazenamento local
+        # Fallback para armazenamento local em chunks de 1 MB (sem carregar arquivo inteiro na RAM)
+        if hasattr(file_obj, "seek"):
+            try:
+                file_obj.seek(0)
+            except Exception:
+                pass
+
         destination = LOCAL_UPLOAD_DIR / unique_key
         with open(destination, "wb") as buffer:
-            buffer.write(file_bytes)
+            shutil.copyfileobj(file_obj, buffer, length=1024 * 1024)
 
         local_url = f"/static/uploads/{unique_key}"
         logger.info(f"Arquivo salvo com sucesso no storage local: {local_url}")

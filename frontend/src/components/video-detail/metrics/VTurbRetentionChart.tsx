@@ -1,12 +1,15 @@
 import React, { useState, useRef, useEffect } from 'react'
-import type { Video, VideoMetrics } from '../../../types/video'
+import type { Video, VideoMetrics, VslPartMetric } from '../../../types/video'
 import { getMediaUrl, updateVideo } from '../../../services/api'
 import { VTurbMetricsBreakdown, type BreakdownTab } from './VTurbMetricsBreakdown'
 import { RetentionChartNavbar, type ChartTab } from './RetentionChartNavbar'
-import { RetentionChartCanvas } from './RetentionChartCanvas'
+import { RetentionChartCanvas, type ChartVslPartMarker } from './RetentionChartCanvas'
 import { RetentionChartScrubber } from './RetentionChartScrubber'
+import { RetentionChartPartsBar } from './RetentionChartPartsBar'
 import { VTurbLeadsTable } from './VTurbLeadsTable'
 import {
+  DEFAULT_VSL_PART_COLORS,
+  findActiveVslPart,
   formatTime,
   getTimeTicks,
   hourlyTicks,
@@ -32,6 +35,7 @@ export const VTurbRetentionChart: React.FC<VTurbRetentionChartProps> = ({
   const [activeTab, setActiveTab] = useState<ChartTab>(defaultTab)
   const [showConversions, setShowConversions] = useState(false)
   const [cursorPercent, setCursorPercent] = useState<number>(44) // Ponto padrão 44% (~01:05)
+  const [isScrubberVisible, setIsScrubberVisible] = useState(false)
   const chartRef = useRef<HTMLDivElement>(null)
 
   const [effectiveDuration, setEffectiveDuration] = useState<number>(() =>
@@ -111,15 +115,73 @@ export const VTurbRetentionChart: React.FC<VTurbRetentionChartProps> = ({
         }
       : undefined
 
+  // Partes da VSL para marcadores verticais, faixa de retenção geral e tooltip
+  const vslPartsMetrics: VslPartMetric[] = React.useMemo(() => {
+    if (metrics.vsl_parts_metrics && metrics.vsl_parts_metrics.length > 0) {
+      return metrics.vsl_parts_metrics
+    }
+    const raw = video.player_settings?.vsl_parts || []
+    if (raw.length === 0) return []
+    const sorted = [...raw].sort((a, b) => a.start_seconds - b.start_seconds)
+    return sorted.map((p, idx) => {
+      const nextStart = sorted[idx + 1]?.start_seconds
+      const endSec = nextStart !== undefined ? nextStart : duration > 0 ? duration : null
+      const isZeroStart = p.start_seconds <= 0 && audienceBase > 0
+      return {
+        id: p.id,
+        name: p.name,
+        start_seconds: p.start_seconds,
+        end_seconds: endSec,
+        start_formatted: formatTime(p.start_seconds),
+        end_formatted: endSec !== null ? formatTime(endSec) : null,
+        is_offer: Boolean(p.is_offer),
+        color: p.color || DEFAULT_VSL_PART_COLORS[idx % DEFAULT_VSL_PART_COLORS.length],
+        audience_reached: isZeroStart ? audienceBase : 0,
+        retention_percent: isZeroStart ? 100 : 0,
+      }
+    })
+  }, [metrics.vsl_parts_metrics, video.player_settings?.vsl_parts, duration, audienceBase])
+
+  const chartPartMarkers: ChartVslPartMarker[] =
+    activeTab === 'retention' && duration > 0
+      ? vslPartsMetrics.map((part, idx) => ({
+          id: part.id,
+          name: part.name,
+          startFormatted: part.start_formatted,
+          xPercent: Math.min(100, Math.max(0, (part.start_seconds / duration) * 100)),
+          retentionPercent: part.retention_percent,
+          isOffer: part.is_offer,
+          color: part.color || DEFAULT_VSL_PART_COLORS[idx % DEFAULT_VSL_PART_COLORS.length],
+        }))
+      : []
+
+  const partOverrides = chartPartMarkers.map((m, idx) => ({
+    xPercent: m.xPercent,
+    audience: vslPartsMetrics[idx]?.audience_reached ?? 0,
+    retention: m.retentionPercent,
+    isOffer: m.isOffer,
+  }))
+
   const currentRetentionData = getInterpolatedRetention(
     cursorPercent,
     retentionValues,
     totalPlays,
     audienceBase,
-    ctaOverride
+    ctaOverride,
+    partOverrides
   )
   const currentSecs = Math.round((cursorPercent / 100) * duration)
   const currentTimeFormatted = formatTime(currentSecs)
+  const activePartMetric = activeTab === 'retention' ? findActiveVslPart(currentSecs, vslPartsMetrics) : undefined
+  const activePartTooltip = activePartMetric
+    ? {
+        name: activePartMetric.name,
+        isOffer: activePartMetric.is_offer,
+        color: activePartMetric.is_offer
+          ? '#f59e0b'
+          : activePartMetric.color || '#22c55e',
+      }
+    : undefined
 
   // Geração dos caminhos SVG
   const { retentionPathD, retentionAreaD } = generateRetentionPaths(retentionValues)
@@ -143,6 +205,7 @@ export const VTurbRetentionChart: React.FC<VTurbRetentionChartProps> = ({
     const rect = chartRef.current.getBoundingClientRect()
     const x = e.clientX - rect.left
     const pct = Math.max(0, Math.min(100, Math.round((x / rect.width) * 100)))
+    setIsScrubberVisible(true)
     setCursorPercent(pct)
   }
 
@@ -184,7 +247,7 @@ export const VTurbRetentionChart: React.FC<VTurbRetentionChartProps> = ({
         onToggleConversions={() => setShowConversions(!showConversions)}
       />
 
-      {/* Gráfico Estilo Imagem 01 com Vídeo Centralizado */}
+      {/* Gráfico de Retenção e Audiência */}
       {isGraphView ? (
         <div>
           <div
@@ -218,28 +281,33 @@ export const VTurbRetentionChart: React.FC<VTurbRetentionChartProps> = ({
               <span>0%</span>
             </div>
 
-            {/* Área Principal do Gráfico (Canvas SVG + Vídeo) */}
+            {/* Área Principal do Gráfico (Canvas SVG) */}
             <RetentionChartCanvas
               chartRef={chartRef}
               onMouseMove={handleMouseMove}
-              video={video}
+              onMouseEnter={() => setIsScrubberVisible(true)}
+              onMouseLeave={() => setIsScrubberVisible(false)}
               activeAreaD={activeAreaD}
               activePathD={activePathD}
               showConversions={showConversions}
               ctrPercent={metrics.ctr}
               ctaXPercent={ctaXPercent}
               ctaLabel={ctaLabel}
+              vslParts={chartPartMarkers}
             >
-              {/* Scrubber Interativo: Linha Vertical Tracejada e Ponto */}
-              <RetentionChartScrubber
-                cursorPercent={cursorPercent}
-                dotYPct={dotYPct}
-                activeTab={activeTab}
-                selectedHourData={selectedHourData}
-                currentTimeFormatted={currentTimeFormatted}
-                currentRetentionData={currentRetentionData}
-                ctaLabel={ctaLabel}
-              />
+              {/* Scrubber Interativo: Linha Vertical Tracejada e Ponto (visível apenas no hover) */}
+              {isScrubberVisible && (
+                <RetentionChartScrubber
+                  cursorPercent={cursorPercent}
+                  dotYPct={dotYPct}
+                  activeTab={activeTab}
+                  selectedHourData={selectedHourData}
+                  currentTimeFormatted={currentTimeFormatted}
+                  currentRetentionData={currentRetentionData}
+                  activePart={activePartTooltip}
+                  ctaLabel={ctaLabel}
+                />
+              )}
             </RetentionChartCanvas>
           </div>
 
@@ -260,6 +328,22 @@ export const VTurbRetentionChart: React.FC<VTurbRetentionChartProps> = ({
               <span key={idx}>{tick}</span>
             ))}
           </div>
+
+          {/* Faixa Integrada com Retenção Geral por Parte da VSL */}
+          {activeTab === 'retention' && vslPartsMetrics.length > 0 && (
+            <div style={{ marginTop: '0.85rem' }}>
+              <RetentionChartPartsBar
+                parts={vslPartsMetrics}
+                duration={duration}
+                onSelectPartSecond={(secs) => {
+                  if (duration > 0) {
+                    setIsScrubberVisible(true)
+                    setCursorPercent(Math.max(0, Math.min(100, Math.round((secs / duration) * 100))))
+                  }
+                }}
+              />
+            </div>
+          )}
         </div>
       ) : activeTab === 'leads' ? (
         <VTurbLeadsTable

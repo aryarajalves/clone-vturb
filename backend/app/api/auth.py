@@ -2,12 +2,13 @@ import re
 import secrets
 import logging
 from datetime import datetime, timezone, timedelta
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 from sqlalchemy.orm import Session
 from sqlalchemy import func
 
 from app.core.config import settings
 from app.core.database import get_db
+from app.core.rate_limit import limiter
 from app.core.security import verify_password, hash_password, create_access_token
 from app.models.user import User, UserInvite, EmailVerificationCode, PasswordResetToken
 from app.schemas.auth import (
@@ -67,7 +68,8 @@ def resolve_display_name(user: User, is_super_admin: bool) -> str:
     return " ".join(parts) or "Usuário"
 
 @router.post("/login", response_model=TokenResponse)
-def login(payload: LoginRequest, db: Session = Depends(get_db)):
+@limiter.limit("10/minute")
+def login(request: Request, payload: LoginRequest, db: Session = Depends(get_db)):
     """Autentica o usuário pelo e-mail e senha com hash Argon2id e gera JWT de 24h."""
     email_clean = payload.email.strip().lower()
     user = db.query(User).filter(User.email.ilike(email_clean)).first()
@@ -128,7 +130,8 @@ def get_me(current_user: User = Depends(get_current_user)):
     return resp
 
 @router.get("/invite/{token}", response_model=InviteValidateResponse)
-def validate_invite(token: str, db: Session = Depends(get_db)):
+@limiter.limit("15/minute")
+def validate_invite(request: Request, token: str, db: Session = Depends(get_db)):
     """Valida publicamente se o link de convite é válido e não expirou."""
     invite = db.query(UserInvite).filter(UserInvite.token == token.strip()).first()
     if not invite:
@@ -157,7 +160,8 @@ def validate_invite(token: str, db: Session = Depends(get_db)):
     )
 
 @router.post("/send-verification-code", response_model=SendVerificationCodeResponse)
-def send_verification_code(payload: SendVerificationCodeRequest, db: Session = Depends(get_db)):
+@limiter.limit("3/minute")
+def send_verification_code(request: Request, payload: SendVerificationCodeRequest, db: Session = Depends(get_db)):
     """Gera e envia código de 6 dígitos para o e-mail via Brevo para ativação de conta."""
     token_clean = payload.token.strip()
     invite = db.query(UserInvite).filter(UserInvite.token == token_clean).first()
@@ -219,7 +223,8 @@ def send_verification_code(payload: SendVerificationCodeRequest, db: Session = D
     )
 
 @router.post("/register-invite", response_model=TokenResponse)
-def register_via_invite(payload: RegisterInviteRequest, db: Session = Depends(get_db)):
+@limiter.limit("10/minute")
+def register_via_invite(request: Request, payload: RegisterInviteRequest, db: Session = Depends(get_db)):
     """Cadastra um novo usuário via link de convite com validação rigorosa de código Brevo e senha forte."""
     token_clean = payload.token.strip()
     invite = db.query(UserInvite).filter(UserInvite.token == token_clean).first()
@@ -329,7 +334,8 @@ def register_via_invite(payload: RegisterInviteRequest, db: Session = Depends(ge
     )
 
 @router.get("/validate-reset-token", response_model=ValidateResetTokenResponse)
-def validate_reset_token(token: str, db: Session = Depends(get_db)):
+@limiter.limit("15/minute")
+def validate_reset_token(request: Request, token: str, db: Session = Depends(get_db)):
     """Valida se um token de redefinição de senha existe, é válido e não expirou."""
     now = datetime.now(timezone.utc)
     token_record = db.query(PasswordResetToken).filter(
@@ -358,7 +364,8 @@ def validate_reset_token(token: str, db: Session = Depends(get_db)):
     )
 
 @router.post("/reset-password")
-def execute_password_reset(payload: ResetPasswordRequest, db: Session = Depends(get_db)):
+@limiter.limit("10/minute")
+def execute_password_reset(request: Request, payload: ResetPasswordRequest, db: Session = Depends(get_db)):
     """Aplica a nova senha informada pelo usuário através de um token de redefinição válido."""
     now = datetime.now(timezone.utc)
     token_record = db.query(PasswordResetToken).filter(

@@ -17,6 +17,28 @@ class Settings:
         "DATABASE_URL",
         "postgresql://vturb_user:vturb_password@localhost:5434/vturb_db"
     )
+    # URL direta do PostgreSQL (sem PgBouncer) para pg_dump, restore e DDL (opcional; usa DATABASE_URL se vazia)
+    DIRECT_DATABASE_URL: str = os.getenv("DIRECT_DATABASE_URL", "")
+
+    # Configurações do pool de conexões SQLAlchemy (compatível com PgBouncer em modo transaction)
+    DB_POOL_SIZE: int = int(os.getenv("DB_POOL_SIZE", "5"))
+    DB_MAX_OVERFLOW: int = int(os.getenv("DB_MAX_OVERFLOW", "5"))
+    DB_POOL_RECYCLE: int = int(os.getenv("DB_POOL_RECYCLE", "1800"))
+    DB_POOL_TIMEOUT: int = int(os.getenv("DB_POOL_TIMEOUT", "15"))
+
+    # Cache em memória TTL para carregamento público do embed (GET /videos/{video_id})
+    EMBED_CACHE_TTL_SECONDS: int = int(os.getenv("EMBED_CACHE_TTL_SECONDS", "60"))
+    EMBED_CACHE_MAX_ITEMS: int = int(os.getenv("EMBED_CACHE_MAX_ITEMS", "1000"))
+
+    # Buffer Redis Write-Behind para telemetria e cache curto de métricas
+    REDIS_URL: str = os.getenv("REDIS_URL", "")
+    TELEMETRY_FLUSH_INTERVAL_SECONDS: int = int(os.getenv("TELEMETRY_FLUSH_INTERVAL_SECONDS", "15"))
+    TELEMETRY_FLUSH_BATCH_SIZE: int = int(os.getenv("TELEMETRY_FLUSH_BATCH_SIZE", "500"))
+    METRICS_CACHE_TTL_SECONDS: int = int(os.getenv("METRICS_CACHE_TTL_SECONDS", "30"))
+
+    # Segurança de API Externa (API Key) e Rate Limiting
+    API_SECRET_KEY: str = os.getenv("API_SECRET_KEY", "")
+    RATE_LIMIT_ENABLED: bool = os.getenv("RATE_LIMIT_ENABLED", "true").strip().lower() in ("1", "true", "yes")
 
     # Configurações do Backblaze B2 Storage
     BACKBLAZE_KEY_ID: str = os.getenv("BACKBLAZE_KEY_ID", "")

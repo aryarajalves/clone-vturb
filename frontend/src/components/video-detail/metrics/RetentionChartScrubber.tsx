@@ -16,6 +16,11 @@ interface RetentionChartScrubberProps {
     audience: number
     isCtaPoint?: boolean
   }
+  activePart?: {
+    name: string
+    isOffer: boolean
+    color: string
+  }
   ctaLabel?: string
 }
 
@@ -26,7 +31,7 @@ export const RetentionChartScrubber: React.FC<RetentionChartScrubberProps> = ({
   selectedHourData,
   currentTimeFormatted,
   currentRetentionData,
-  ctaLabel,
+  activePart,
 }) => {
   return (
     <div
@@ -116,6 +121,34 @@ export const RetentionChartScrubber: React.FC<RetentionChartScrubberProps> = ({
             </span>
           )}
         </div>
+
+        {activeTab !== 'hourly' && activePart && (
+          <div
+            data-testid="vturb-tooltip-part"
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: '0.35rem',
+              fontSize: '0.72rem',
+              fontWeight: 600,
+              color: activePart.isOffer ? '#fbbf24' : '#cbd5e1',
+              marginBottom: '0.35rem',
+            }}
+          >
+            <span
+              style={{
+                width: '7px',
+                height: '7px',
+                borderRadius: '50%',
+                background: activePart.isOffer ? '#f59e0b' : activePart.color,
+                flexShrink: 0,
+              }}
+            />
+            <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+              {activePart.isOffer ? `🎯 ${activePart.name}` : `Parte: ${activePart.name}`}
+            </span>
+          </div>
+        )}
 
         <div
           style={{

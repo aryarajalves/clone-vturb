@@ -11,6 +11,7 @@ from urllib.parse import urlparse
 
 from sqlalchemy.orm import Session
 from app.core.config import settings
+from app.core.database import get_direct_database_url, create_direct_engine
 from app.models.backup import BackupRecord, BackupSchedule
 from app.services.backblaze import backblaze_backup_service
 
@@ -19,8 +20,8 @@ logger = logging.getLogger("projetovturb")
 class BackupManager:
     @staticmethod
     def _parse_db_url() -> dict:
-        """Extrai credenciais de conexão da DATABASE_URL."""
-        parsed = urlparse(settings.DATABASE_URL)
+        """Extrai credenciais de conexão direta (DIRECT_DATABASE_URL ou fallback DATABASE_URL)."""
+        parsed = urlparse(get_direct_database_url())
         return {
             "user": parsed.username or "vturb_user",
             "password": parsed.password or "vturb_password",
@@ -43,6 +44,8 @@ class BackupManager:
         schedule = db.query(BackupSchedule).first()
         s3_folder = schedule.s3_folder if schedule else "vturb/backups/"
         s3_key = f"{s3_folder.strip('/')}/{filename}"
+        # Libera a transação de leitura antes de executar pg_dump/gzip/upload S3 (I/O lento)
+        db.rollback()
 
         with tempfile.TemporaryDirectory() as tmpdir:
             tmp_path = Path(tmpdir)
@@ -101,7 +104,8 @@ class BackupManager:
             )
             db.add(record)
 
-            # 6. Atualiza agenda
+            # 6. Atualiza agenda (recarrega após liberar a transação durante o I/O)
+            schedule = db.query(BackupSchedule).first()
             if schedule:
                 schedule.last_backup_at = now
                 schedule.updated_at = now
@@ -197,15 +201,25 @@ class BackupManager:
             from app.core.database import engine
             from sqlalchemy import text
 
-            with engine.connect() as conn:
-                for statement in sql_content.split(";"):
-                    stmt = statement.strip()
-                    if stmt and not stmt.startswith("--"):
-                        try:
-                            conn.execute(text(stmt))
-                        except Exception as e:
-                            logger.warning(f"Aviso na restauração de comando SQL: {e}")
-                conn.commit()
+            direct_engine = None
+            target_engine = engine
+            if (settings.DIRECT_DATABASE_URL or "").strip():
+                direct_engine = create_direct_engine()
+                target_engine = direct_engine
+
+            try:
+                with target_engine.connect() as conn:
+                    for statement in sql_content.split(";"):
+                        stmt = statement.strip()
+                        if stmt and not stmt.startswith("--"):
+                            try:
+                                conn.execute(text(stmt))
+                            except Exception as e:
+                                logger.warning(f"Aviso na restauração de comando SQL: {e}")
+                    conn.commit()
+            finally:
+                if direct_engine is not None:
+                    direct_engine.dispose()
 
             logger.info(f"Banco de dados restaurado com sucesso a partir do backup {backup_id}")
             return True

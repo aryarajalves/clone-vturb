@@ -1,4 +1,28 @@
-import type { VideoMetrics } from '../../../types/video'
+import type { VideoMetrics, VslPartMetric } from '../../../types/video'
+
+export const DEFAULT_VSL_PART_COLORS = [
+  '#22c55e',
+  '#38bdf8',
+  '#a855f7',
+  '#f59e0b',
+  '#ec4899',
+  '#14b8a6',
+]
+
+export const findActiveVslPart = (
+  currentSecs: number,
+  parts: VslPartMetric[]
+): VslPartMetric | undefined => {
+  if (!parts || parts.length === 0) return undefined
+  for (let i = 0; i < parts.length; i++) {
+    const part = parts[i]
+    const nextStart = parts[i + 1]?.start_seconds
+    if (currentSecs >= part.start_seconds && (nextStart === undefined || currentSecs < nextStart)) {
+      return part
+    }
+  }
+  return parts[0]
+}
 
 export const formatTime = (secs: number): string => {
   const m = Math.floor(secs / 60)
@@ -69,7 +93,8 @@ export const getInterpolatedRetention = (
   retentionValues: RetentionValues,
   totalPlays: number,
   audienceBase: number,
-  ctaOverride?: CtaChartOverride
+  ctaOverride?: CtaChartOverride,
+  partOverrides?: Array<CtaChartOverride & { isOffer?: boolean }>
 ) => {
   if (totalPlays === 0) return { retention: 0, audience: 0, isCtaPoint: false }
 
@@ -79,6 +104,17 @@ export const getInterpolatedRetention = (
       retention: ctaOverride.retention,
       audience: ctaOverride.audience,
       isCtaPoint: true,
+    }
+  }
+
+  if (partOverrides && partOverrides.length > 0) {
+    const matched = partOverrides.find((p) => p.xPercent > 0 && Math.abs(pct - p.xPercent) <= 1.5)
+    if (matched) {
+      return {
+        retention: matched.retention,
+        audience: matched.audience,
+        isCtaPoint: Boolean(matched.isOffer),
+      }
     }
   }
 

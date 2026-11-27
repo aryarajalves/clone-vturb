@@ -54,25 +54,27 @@ describe('VTurbRetentionChart - Gráfico Oficial VTurb com Vídeo Centralizado',
     },
   }
 
-  it('renderiza o container do gráfico, abas de navegação e imagem central do vídeo', () => {
+  it('renderiza o container do gráfico e abas de navegação sem thumbnail de fundo', () => {
     render(<VTurbRetentionChart video={mockVideo} metrics={mockMetrics} />)
 
     // 1. Container do gráfico
     expect(screen.getByTestId('vturb-retention-chart')).toBeInTheDocument()
 
-    // 2. Abas de navegação
+    // 2. Abas principais visíveis + botão dropdown "Mais opções"
     expect(screen.getByTestId('vturb-tab-retention')).toBeInTheDocument()
     expect(screen.getByTestId('vturb-tab-hourly')).toBeInTheDocument()
-    expect(screen.getByTestId('vturb-tab-devices')).toBeInTheDocument()
-    expect(screen.getByTestId('vturb-tab-countries')).toBeInTheDocument()
+    expect(screen.getByTestId('vturb-tab-leads')).toBeInTheDocument()
+    expect(screen.getByTestId('vturb-tab-more-btn')).toHaveTextContent('Mais opções')
     expect(screen.getByTestId('vturb-toggle-conversions')).toBeInTheDocument()
 
-    // 3. Imagem do vídeo centralizada no gráfico
-    const thumbnailWrapper = screen.getByTestId('vturb-chart-video-thumbnail')
-    expect(thumbnailWrapper).toBeInTheDocument()
-    const img = thumbnailWrapper.querySelector('img')
-    expect(img).toBeInTheDocument()
-    expect(img?.src).toContain('thumbnails/video03.jpg')
+    // 3. Abas secundárias permanecem ocultas dentro do dropdown até o clique
+    expect(screen.queryByTestId('vturb-tab-more-menu')).not.toBeInTheDocument()
+    expect(screen.queryByTestId('vturb-tab-devices')).not.toBeInTheDocument()
+    expect(screen.queryByTestId('vturb-tab-countries')).not.toBeInTheDocument()
+
+    // 4. Garante que nenhuma thumbnail é exibida no fundo do gráfico
+    expect(screen.queryByTestId('vturb-chart-video-thumbnail')).not.toBeInTheDocument()
+    expect(screen.getByTestId('vturb-chart-canvas').querySelector('img')).toBeNull()
   })
 
   it('renderiza os eixos Y (0-100%), X (baseado na duração do vídeo) e curva neon verde', () => {
@@ -92,22 +94,34 @@ describe('VTurbRetentionChart - Gráfico Oficial VTurb com Vídeo Centralizado',
     expect(screen.getByTestId('vturb-neon-retention-curve')).toBeInTheDocument()
   })
 
-  it('renderiza scrubber vertical tracejado com ponto verde e tooltip detalhado com audiência e retenção', () => {
+  it('renderiza scrubber vertical tracejado com ponto verde e tooltip detalhado com audiência e retenção apenas com mouse sobre o gráfico', () => {
     render(<VTurbRetentionChart video={mockVideo} metrics={mockMetrics} />)
 
-    // 1. Scrubber tracejado e ponto verde perfeitamente centralizado
+    const canvas = screen.getByTestId('vturb-chart-canvas')
+
+    // 1. Com o mouse fora do gráfico inicialmente, scrubber e tooltip ficam ocultos
+    expect(screen.queryByTestId('vturb-chart-scrubber')).not.toBeInTheDocument()
+    expect(screen.queryByTestId('vturb-chart-tooltip')).not.toBeInTheDocument()
+
+    // 2. Ao entrar com o mouse no gráfico, exibe scrubber, ponto verde e tooltip
+    fireEvent.mouseEnter(canvas)
+
     expect(screen.getByTestId('vturb-chart-scrubber')).toBeInTheDocument()
     const dot = screen.getByTestId('vturb-chart-dot')
     expect(dot).toBeInTheDocument()
     expect(dot.style.transform).toBe('translate(-50%, -50%)')
     expect(dot.style.left).toBe('0px')
 
-    // 2. Tooltip flutuante com dados interpolados
     const tooltip = screen.getByTestId('vturb-chart-tooltip')
     expect(tooltip).toBeInTheDocument()
     expect(screen.getByTestId('vturb-tooltip-header')).toBeInTheDocument()
     expect(screen.getByTestId('vturb-tooltip-audience')).toBeInTheDocument()
     expect(screen.getByTestId('vturb-tooltip-retention')).toBeInTheDocument()
+
+    // 3. Ao tirar o mouse do gráfico, scrubber e tooltip somem novamente
+    fireEvent.mouseLeave(canvas)
+    expect(screen.queryByTestId('vturb-chart-scrubber')).not.toBeInTheDocument()
+    expect(screen.queryByTestId('vturb-chart-tooltip')).not.toBeInTheDocument()
   })
 
   it('atualiza posição do scrubber e dados do tooltip ao mover o mouse pelo canvas', () => {
@@ -147,22 +161,58 @@ describe('VTurbRetentionChart - Gráfico Oficial VTurb com Vídeo Centralizado',
     expect(xAxis).toHaveTextContent('12:00')
     expect(xAxis).toHaveTextContent('23:00')
 
-    // Vídeo centralizado permanece visível
-    expect(screen.getByTestId('vturb-chart-video-thumbnail')).toBeInTheDocument()
+    // Thumbnail permanece ausente também na aba horária
+    expect(screen.queryByTestId('vturb-chart-video-thumbnail')).not.toBeInTheDocument()
   })
 
-  it('permite alternar para aba Dispositivos e exibe painel detalhado de breakdown', () => {
+  it('permite alternar para aba Dispositivos pelo dropdown Mais opções e exibe painel detalhado de breakdown', () => {
     render(<VTurbRetentionChart video={mockVideo} metrics={mockMetrics} />)
+
+    const moreBtn = screen.getByTestId('vturb-tab-more-btn')
+    fireEvent.click(moreBtn)
+
+    expect(screen.getByTestId('vturb-tab-more-menu')).toBeInTheDocument()
+    expect(screen.getByTestId('vturb-tab-countries')).toBeInTheDocument()
+    expect(screen.getByTestId('vturb-tab-devices')).toBeInTheDocument()
+    expect(screen.getByTestId('vturb-tab-os')).toBeInTheDocument()
+    expect(screen.getByTestId('vturb-tab-browsers')).toBeInTheDocument()
+    expect(screen.getByTestId('vturb-tab-traffic')).toBeInTheDocument()
 
     const devicesTab = screen.getByTestId('vturb-tab-devices')
     fireEvent.click(devicesTab)
 
+    expect(screen.queryByTestId('vturb-tab-more-menu')).not.toBeInTheDocument()
+    expect(screen.getByTestId('vturb-tab-more-btn')).toHaveTextContent('Dispositivos')
     expect(screen.getByTestId('vturb-panel-devices')).toBeInTheDocument()
     expect(screen.getByText(/Celular \(Mobile\)/i)).toBeInTheDocument()
     expect(screen.getByText(/Desktop \(Computador\)/i)).toBeInTheDocument()
   })
 
-  it('trata graciosamente vídeo sem thumbnail exibindo fallback elegante', () => {
+  it('fecha o dropdown Mais opções ao pressionar Escape ou clicar fora e restaura o rótulo ao voltar para aba principal', () => {
+    render(<VTurbRetentionChart video={mockVideo} metrics={mockMetrics} />)
+
+    // Abre e fecha com Escape
+    fireEvent.click(screen.getByTestId('vturb-tab-more-btn'))
+    expect(screen.getByTestId('vturb-tab-more-menu')).toBeInTheDocument()
+    fireEvent.keyDown(document, { key: 'Escape' })
+    expect(screen.queryByTestId('vturb-tab-more-menu')).not.toBeInTheDocument()
+
+    // Abre e fecha clicando fora (no container externo)
+    fireEvent.click(screen.getByTestId('vturb-tab-more-btn'))
+    expect(screen.getByTestId('vturb-tab-more-menu')).toBeInTheDocument()
+    fireEvent.mouseDown(screen.getByTestId('vturb-retention-chart'))
+    expect(screen.queryByTestId('vturb-tab-more-menu')).not.toBeInTheDocument()
+
+    // Seleciona uma opção do dropdown e depois volta para aba principal
+    fireEvent.click(screen.getByTestId('vturb-tab-more-btn'))
+    fireEvent.click(screen.getByTestId('vturb-tab-countries'))
+    expect(screen.getByTestId('vturb-tab-more-btn')).toHaveTextContent('Países')
+
+    fireEvent.click(screen.getByTestId('vturb-tab-retention'))
+    expect(screen.getByTestId('vturb-tab-more-btn')).toHaveTextContent('Mais opções')
+  })
+
+  it('renderiza normalmente o gráfico mesmo quando o vídeo não possui thumbnail', () => {
     const videoSemThumb: Video = {
       ...mockVideo,
       thumbnail_url: undefined,
@@ -170,10 +220,9 @@ describe('VTurbRetentionChart - Gráfico Oficial VTurb com Vídeo Centralizado',
 
     render(<VTurbRetentionChart video={videoSemThumb} metrics={mockMetrics} />)
 
-    const thumbnailWrapper = screen.getByTestId('vturb-chart-video-thumbnail')
-    expect(thumbnailWrapper).toBeInTheDocument()
-    expect(thumbnailWrapper.querySelector('img')).toBeNull()
-    expect(thumbnailWrapper).toHaveTextContent('video03.mp4')
+    expect(screen.getByTestId('vturb-chart-canvas')).toBeInTheDocument()
+    expect(screen.getByTestId('vturb-neon-retention-curve')).toBeInTheDocument()
+    expect(screen.queryByTestId('vturb-chart-video-thumbnail')).not.toBeInTheDocument()
   })
 
   it('exibe corretamente o tempo total no eixo X para vídeos longos (ex: 5 minutos / 300s)', () => {
@@ -261,15 +310,11 @@ describe('VTurbRetentionChart - Gráfico Oficial VTurb com Vídeo Centralizado',
     expect(retention).toHaveTextContent('5,26%')
   })
 
-  it('renderiza a thumbnail central com proporção 16:9 widescreen e adapta para 9:16 em vídeos verticais', () => {
-    // 1. Vídeo padrão widescreen (16:9)
+  it('não exibe thumbnail no gráfico nem em vídeos 16:9 nem em vídeos verticais 9:16', () => {
     const { unmount } = render(<VTurbRetentionChart video={mockVideo} metrics={mockMetrics} />)
-    const widescreenWrapper = screen.getByTestId('vturb-chart-video-thumbnail')
-    expect(widescreenWrapper).toHaveStyle({ width: '400px' })
-    expect(widescreenWrapper.style.aspectRatio).toBe('16 / 9')
+    expect(screen.queryByTestId('vturb-chart-video-thumbnail')).not.toBeInTheDocument()
     unmount()
 
-    // 2. Vídeo vertical estilo shorts / reels (9:16)
     const verticalVideo: Video = {
       ...mockVideo,
       player_settings: {
@@ -278,9 +323,7 @@ describe('VTurbRetentionChart - Gráfico Oficial VTurb com Vídeo Centralizado',
       },
     }
     render(<VTurbRetentionChart video={verticalVideo} metrics={mockMetrics} />)
-    const verticalWrapper = screen.getByTestId('vturb-chart-video-thumbnail')
-    expect(verticalWrapper).toHaveStyle({ width: '140px' })
-    expect(verticalWrapper.style.aspectRatio).toBe('9 / 16')
+    expect(screen.queryByTestId('vturb-chart-video-thumbnail')).not.toBeInTheDocument()
   })
 })
 

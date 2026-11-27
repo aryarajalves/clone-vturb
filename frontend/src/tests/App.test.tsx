@@ -34,8 +34,10 @@ describe('App Dashboard VTurb Layout', () => {
       render(<App />)
     })
 
-    expect(screen.getByTestId('login-view-container')).toBeInTheDocument()
-    expect(screen.getByTestId('login-heading')).toHaveTextContent('Bem-vindo de volta')
+    await waitFor(() => {
+      expect(screen.getByTestId('login-view-container')).toBeInTheDocument()
+      expect(screen.getByTestId('login-heading')).toHaveTextContent('Bem-vindo de volta')
+    })
   })
 
   it('permite realizar logout e retornar para a tela de login', async () => {
@@ -190,7 +192,9 @@ describe('App Dashboard VTurb Layout', () => {
     // Durante a edição: Sidebar e botão Novo Vídeo devem DESAPARECER
     expect(screen.queryByTestId('sidebar')).not.toBeInTheDocument()
     expect(screen.queryByTestId('btn-novo-video')).not.toBeInTheDocument()
-    expect(screen.getByTestId('back-to-videos-btn')).toBeInTheDocument()
+    await waitFor(() => {
+      expect(screen.getByTestId('back-to-videos-btn')).toBeInTheDocument()
+    }, { timeout: 5000 })
 
     // Clicar em Voltar aos Vídeos
     const backBtn = screen.getByTestId('back-to-videos-btn')
@@ -233,7 +237,9 @@ describe('App Dashboard VTurb Layout', () => {
     })
 
     // Tela de login visível
-    expect(screen.getByTestId('login-view-container')).toBeInTheDocument()
+    await waitFor(() => {
+      expect(screen.getByTestId('login-view-container')).toBeInTheDocument()
+    })
 
     // Preenche credenciais e faz login
     fireEvent.change(screen.getByTestId('login-email-input'), { target: { value: 'admin@vturb.com' } })

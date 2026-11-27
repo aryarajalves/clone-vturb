@@ -10,7 +10,7 @@ class SmartAutoplaySettings(BaseModel):
     subtext: str = "Clique no botão abaixo para ativar o som"
     button_color: str = "#ef4444"
     button_text: str = "CLIQUE PARA OUVIR"
-    restart_on_unmute: bool = False
+    restart_on_unmute: bool = True
     size: Optional[str] = "medium"
 
 class FloatingPlayerSettings(BaseModel):
@@ -71,6 +71,14 @@ class ChaptersSettings(BaseModel):
     enabled: bool = False
     items: List[ChapterItem] = Field(default_factory=list)
 
+class VslPartConfig(BaseModel):
+    model_config = ConfigDict(extra="allow")
+    id: str
+    name: str
+    start_seconds: int = Field(default=0, ge=0)
+    is_offer: bool = False
+    color: Optional[str] = None
+
 class PlayerSettings(BaseModel):
     model_config = ConfigDict(extra="allow")
     primary_color: str = "#6366f1"
@@ -91,6 +99,7 @@ class PlayerSettings(BaseModel):
     domain_protection: Optional[DomainProtectionSettings] = None
     controls_config: Optional[PlayerControlsConfig] = None
     chapters: Optional[ChaptersSettings] = None
+    vsl_parts: Optional[List[VslPartConfig]] = None
     transparent_background: Optional[bool] = False
     remove_black_bars: Optional[bool] = True
     fit_mode: Optional[str] = "cover"
@@ -154,6 +163,18 @@ class CtaMetric(BaseModel):
     audience_reached: int
     retention_percent: float
 
+class VslPartMetric(BaseModel):
+    id: str
+    name: str
+    start_seconds: int
+    end_seconds: Optional[int] = None
+    start_formatted: str
+    end_formatted: Optional[str] = None
+    is_offer: bool = False
+    color: Optional[str] = None
+    audience_reached: int
+    retention_percent: float
+
 class VideoMetricsResponse(BaseModel):
     video_id: str
     period: Optional[str] = "all"
@@ -172,6 +193,7 @@ class VideoMetricsResponse(BaseModel):
     hourly_distribution: List[HourlyMetric] = []
     peak_hour: Optional[PeakHour] = None
     cta_metric: Optional[CtaMetric] = None
+    vsl_parts_metrics: List[VslPartMetric] = []
 
 
 class BulkDeleteRequest(BaseModel):
@@ -218,6 +240,24 @@ class VideoLeadsListResponse(BaseModel):
     total_leads: int
     leads_reached_cta: int
     leads: List[VideoLeadItemResponse]
+    page: Optional[int] = None
+    page_size: Optional[int] = None
+    total_pages: Optional[int] = None
+    avg_retention_percent: Optional[float] = 0.0
+
+
+class PresignedUploadRequest(BaseModel):
+    filename: str = Field(..., min_length=1, max_length=255)
+    content_type: Optional[str] = None
+
+
+class PresignedUploadResponse(BaseModel):
+    direct_upload: bool
+    upload_url: Optional[str] = None
+    public_url: Optional[str] = None
+    key: Optional[str] = None
+    content_type: Optional[str] = None
+    expires_in: Optional[int] = None
 
 
 

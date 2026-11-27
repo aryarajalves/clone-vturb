@@ -1,6 +1,6 @@
-# Smart VSL - Player de Alta Conversão e Hospedagem de Vídeos `v1.1.4`
+# Smart VSL - Player de Alta Conversão e Hospedagem de Vídeos `v1.1.5`
 
-[![Versão](https://img.shields.io/badge/versão-1.1.4-blue.svg)](README.md)
+[![Versão](https://img.shields.io/badge/versão-1.1.5-blue.svg)](README.md)
 [![Docker](https://img.shields.io/badge/docker-ready-2496ED.svg?logo=docker&logoColor=white)](docker/docker-compose-prod.yml)
 [![Testes](https://img.shields.io/badge/testes-100%25%20passando-success.svg)](README.md)
 
@@ -45,8 +45,8 @@ Plataforma completa de alta performance para hospedagem, gerenciamento e reprodu
   - Suporte nativo ao formato vertical 9:16 ideal para vídeos estilo Shorts, Reels e TikTok.
   - Marcadores de capítulos navegáveis com tempo, título descritivo e switch de ativação rápida.
 - **Gráfico Oficial de Retenção VTurb**:
-  - Curva de retenção neon e audiência segundo a segundo com thumbnail central em proporção widescreen 16:9 dinâmica e adaptativa.
-  - Sub-abas de métricas detalhadas com taxas de engajamento, conversão de CTA e filtros temporais.
+  - Curva de retenção neon e audiência segundo a segundo em canvas limpo (sem thumbnail de fundo), com marcação visual de partes da VSL e momento da Oferta (CTA).
+  - Barra de navegação enxuta exibindo as abas principais (`Retenção Geral`, `Melhores Horários (24h)`, `Contatos`) e dropdown **"Mais opções"** agrupando os breakdowns detalhados (`Países`, `Dispositivos`, `Sistema Operacional`, `Navegadores`, `Origem do Tráfego`).
 
 ### 🔐 Autenticação e Segurança de Acesso
 - **Tela de Login Moderna**: Layout em 2 colunas com formulário de login (e-mail, senha com visualização toggle e loading) à esquerda e imagem/showcase com tema de alta conversão à direita.
@@ -107,10 +107,18 @@ clone-vturb/
 ├── README.md                       # Documentação completa do projeto
 ├── BUSINESS_RULES.md               # Especificação das regras de negócio
 ├── DATABASE_SCHEMA_LOG.md          # Histórico de alterações e migrações do banco
-├── scripts/                        # Scripts utilitários e de manutenção
-│   └── audit_security.py           # Auditoria unificada de vulnerabilidades (pip-audit + npm audit)
+├── scripts/                        # Scripts utilitários, auditoria e esteira pré-push
+│   ├── pre_push_check.py           # Orquestrador da esteira completa de validação pré-push
+│   ├── audit_security.py           # Auditoria unificada de vulnerabilidades (pip-audit + npm audit)
+│   ├── check_db_schema.py          # Verificação de sincronia de modelos, scripts e log do banco
+│   ├── check_secrets.py            # Detector de segredos e credenciais hardcoded no repositório
+│   ├── check_env_sync.py           # Verificação de sincronia entre os.getenv() e backend/.env.example
+│   ├── check_limits.py             # Auditoria de limites de linhas (Backend <=1000, Frontend <=500)
+│   ├── audit_endpoints.py          # Auditoria de autenticação, API Key, Rate Limit e proteção IDOR
+│   └── check_db_optimization.py    # Verificação de paginação, índices compostos e agregações SQL
 ├── docker/                         # Configuração e orquestração Docker
-│   ├── docker-compose-local.yml     # Orquestração do PostgreSQL, Backend e Frontend
+│   ├── docker-compose-local.yml    # Orquestração do PostgreSQL, Backend e Frontend
+│   ├── docker-compose-prod.yml     # Orquestração de produção (Frontend, Backend e Worker assíncrono)
 │   ├── backend/Dockerfile          # Imagem de produção/desenvolvimento do backend
 │   └── frontend/Dockerfile         # Imagem de produção/desenvolvimento do frontend
 ├── backend/                        # Backend Python (FastAPI)
@@ -171,8 +179,8 @@ npm run dev
 ```
 Acesse a aplicação no navegador em: `http://localhost:5175`
 
-### 4. Executando em Produção com Docker Compose (Apenas Backend e Frontend)
-A stack de produção foi concebida exclusivamente com os serviços do **Backend** (Uvicorn multi-worker sem reload) e **Frontend** (Build estática de alta performance servida via Nginx Alpine com Gzip e SPA Fallback):
+### 4. Executando em Produção com Docker Compose (Frontend, Backend e Worker)
+A stack de produção conta com os serviços **Frontend** (build estática via Nginx Alpine), **Backend** (Uvicorn multi-worker sem reload) e **Worker** (`python -m app.worker` para flush em lote de telemetria via Redis Write-Behind):
 ```bash
 # 1. Copie o modelo de variáveis de ambiente de produção
 cp docker/.env.production.example docker/.env.production
@@ -189,15 +197,23 @@ docker compose --env-file docker/.env.production -f docker/docker-compose-prod.y
 
 ---
 
-## 🛡️ Auditoria de Segurança de Dependências
+## 🛡️ Auditoria de Segurança e Esteira Pré-Push
 
-O projeto possui verificação automática de vulnerabilidades conhecidas (CVEs) para bibliotecas Python e pacotes NPM:
+O projeto possui auditoria automática de vulnerabilidades (CVEs) e uma esteira completa de validação antes de qualquer commit/push no GitHub:
 
 ```bash
+# Auditoria de vulnerabilidades (pip-audit + npm audit)
 python scripts/audit_security.py
+
+# Esteira completa pré-push (schema, segredos, .env, limites, endpoints, banco, segurança e raiz)
+python scripts/pre_push_check.py
+
+# Esteira completa incluindo suítes de testes unitários (Frontend + Backend)
+python scripts/pre_push_check.py --with-tests
 ```
 - **Backend**: Executa `pip-audit` consultando as bases oficiais OSV e PyPI.
 - **Frontend**: Executa `npm audit` consultando o GitHub Advisory Database.
+- **Validações Estruturais**: Integridade de schema SQL, detecção de segredos, sincronia do `backend/.env.example`, limites de linhas (Backend <= 1.000 / Frontend <= 500), proteção de endpoints/IDOR/Rate Limit e otimizações de consulta no PostgreSQL.
 
 ---
 
@@ -222,8 +238,25 @@ npm test
 
 | Imagem | Versão Atual | Descrição |
 |---|---|---|
-| `aryalvesfernandes/clone-vturb:frontend-1.1.3` | `1.1.3` | Frontend React + Vite compilado servido via Nginx Alpine com suporte a Embed e HMR |
-| `aryalvesfernandes/clone-vturb:backend-1.1.3` | `1.1.3` | API FastAPI com suporte a Uvicorn Multi-Workers, Argon2id e telemetria |
+| `aryalvesfernandes/clone-vturb:frontend-1.1.5` | `1.1.5` | Frontend React + Vite compilado servido via Nginx Alpine com Code Splitting e Embed |
+| `aryalvesfernandes/clone-vturb:backend-1.1.5` | `1.1.5` | API FastAPI + Worker Redis Write-Behind, Argon2id, Rate Limiting e telemetria escalável |
+
+### 🚀 Novidades da Versão 1.1.5
+- **Escalabilidade & Arquitetura Assíncrona (Redis Write-Behind + Worker)**:
+  - Buffer de telemetria em Redis (`telemetry_buffer.py`) com gravação em lote a cada 15 segundos pelo serviço dedicado `worker` (`python -m app.worker` em `docker/docker-compose-prod.yml`), reduzindo pressão de escrita no PostgreSQL em picos de tráfego.
+  - Agregação horária diretamente via SQL no PostgreSQL, cache TTL configurável no endpoint `/metrics`, paginação/busca + agregações SQL no endpoint `/leads` e 5 índices compostos em `video_leads` (`add_leads_scalability_indexes.py`).
+- **Upload Direto para Backblaze B2 & Performance Frontend**:
+  - Endpoint `POST /videos/upload/presign` para envio direto do navegador via Presigned URL, mantendo fallback transparente por streaming em chunks no backend.
+  - Code splitting com `React.lazy()` e `<Suspense>` em `App.tsx` mantendo o `EmbedPlayer` com carregamento imediato, além de envio resiliente de telemetria com `keepalive: true` e `navigator.sendBeacon`.
+- **Segurança Avançada da API**:
+  - Rate Limiting com `slowapi` (suporte a Redis em produção e fallback em memória).
+  - Autenticação externa via `X-API-Key` (`API_SECRET_KEY`) restrita estritamente às rotas de vídeos, métricas, leads e webhooks (bloqueada em `/users` e `/backups`), com captura automática de leads no embed sem expor chaves no frontend.
+  - Documentação interativa (`/docs`, `/redoc` e `/openapi.json`) protegida por HTTP Basic Auth exclusivo das credenciais do Super Admin.
+- **Melhorias no Player e UX de Métricas**:
+  - Reinício automático para `00:00` antes de desmutar no Smart Autoplay e no fallback de Autoplay Direto, corrigindo também o listener `postMessage` de interação na página pai.
+  - Remoção da thumbnail de fundo do gráfico de retenção para leitura limpa da curva neon e organização da barra de métricas com abas principais + dropdown **"Mais opções"**.
+- **Esteira Automatizada Pré-Push (`scripts/pre_push_check.py`)**:
+  - Conjunto de 7 scripts automatizados de validação pré-push cobrindo schema do banco, segredos, sincronia do `.env.example`, limites de código, auditoria de endpoints/IDOR, otimizações de banco, segurança (`pip-audit` + `npm audit`) e verificação da raiz.
 
 ### 🚀 Novidades da Versão 1.1.3
 - **Filtro de Período Sincronizado para Contatos da VSL**:

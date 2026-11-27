@@ -6,12 +6,22 @@ import type { VideoLeadsResponse, VideoLeadPlayPayload } from '../types/video'
  */
 export async function fetchVideoLeads(
   videoId: string,
-  filters?: { period?: string; start_date?: string | null; end_date?: string | null }
+  filters?: {
+    period?: string
+    start_date?: string | null
+    end_date?: string | null
+    page?: number
+    page_size?: number
+    search?: string
+  }
 ): Promise<VideoLeadsResponse> {
   const query = new URLSearchParams()
   if (filters?.period) query.append('period', filters.period)
   if (filters?.start_date) query.append('start_date', filters.start_date)
   if (filters?.end_date) query.append('end_date', filters.end_date)
+  if (filters?.page) query.append('page', String(filters.page))
+  if (filters?.page_size) query.append('page_size', String(filters.page_size))
+  if (filters?.search) query.append('search', filters.search)
 
   const queryString = query.toString() ? `?${query.toString()}` : ''
   const res = await fetch(`${API_BASE}/videos/${videoId}/leads${queryString}`, {

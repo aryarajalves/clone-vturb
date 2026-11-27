@@ -158,6 +158,51 @@ def test_upload_video_and_thumbnail_files():
     assert "Formato de arquivo não suportado" in res_bad.json()["detail"]
 
 
+def test_presigned_upload_endpoint():
+    from unittest.mock import patch
+    from app.services.storage import storage_service
+
+    # 1. Extensão inválida deve retornar 400
+    res_bad = client.post(
+        "/videos/upload/presign",
+        json={"filename": "script.sh", "content_type": "text/plain"},
+    )
+    assert res_bad.status_code == 400
+    assert "Formato de arquivo não suportado" in res_bad.json()["detail"]
+
+    # 2. Sem Backblaze configurado retorna direct_upload=False
+    with patch.object(storage_service, "create_presigned_upload", return_value=None):
+        res_local = client.post(
+            "/videos/upload/presign",
+            json={"filename": "vsl.mp4", "content_type": "video/mp4"},
+        )
+        assert res_local.status_code == 200
+        assert res_local.json()["direct_upload"] is False
+
+    # 3. Com Backblaze configurado retorna URL pré-assinada e URL pública
+    with patch.object(
+        storage_service,
+        "create_presigned_upload",
+        return_value={
+            "upload_url": "https://s3.us-west-004.backblazeb2.com/zap-voice/abc.mp4?sig=xyz",
+            "public_url": "https://midia.aryaraj.shop/file/zap-voice/abc.mp4",
+            "key": "abc.mp4",
+            "content_type": "video/mp4",
+            "expires_in": 900,
+        },
+    ):
+        res_direct = client.post(
+            "/videos/upload/presign",
+            json={"filename": "vsl.mp4", "content_type": "video/mp4"},
+        )
+        assert res_direct.status_code == 200
+        data = res_direct.json()
+        assert data["direct_upload"] is True
+        assert data["upload_url"].startswith("https://s3.us-west-004.backblazeb2.com/")
+        assert data["public_url"] == "https://midia.aryaraj.shop/file/zap-voice/abc.mp4"
+        assert data["expires_in"] == 900
+
+
 def test_metrics_date_filters_and_hourly_distribution():
     # 1. Cria um vídeo para teste analítico
     create_res = client.post("/videos/", json={

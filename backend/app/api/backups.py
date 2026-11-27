@@ -4,12 +4,13 @@ import logging
 from typing import List
 from pathlib import Path
 from datetime import datetime, timezone, timedelta
-from fastapi import APIRouter, Depends, HTTPException, status, UploadFile, File
+from fastapi import APIRouter, Depends, HTTPException, Request, status, UploadFile, File
 from fastapi.responses import FileResponse
 from starlette.background import BackgroundTask
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
+from app.core.rate_limit import limiter
 from app.models.user import User
 from app.models.backup import BackupRecord, BackupSchedule
 from app.schemas.backup import (
@@ -102,7 +103,9 @@ def get_backup_metrics(
     )
 
 @router.post("/create", response_model=BackupRecordResponse)
+@limiter.limit("5/minute")
 def create_manual_backup(
+    request: Request,
     db: Session = Depends(get_db),
     current_user: User = Depends(require_super_admin),
 ):
@@ -197,7 +200,9 @@ def download_backup(
         raise HTTPException(status_code=500, detail="Falha ao obter arquivo para download.")
 
 @router.post("/{backup_id}/restore")
+@limiter.limit("5/minute")
 def restore_backup(
+    request: Request,
     backup_id: str,
     db: Session = Depends(get_db),
     current_user: User = Depends(require_super_admin),

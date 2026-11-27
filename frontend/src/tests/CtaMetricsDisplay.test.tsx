@@ -103,39 +103,50 @@ describe('CtaMetricsDisplay - Exibição em Destaque do Momento da Oferta (CTA)'
     expect(stage).toHaveTextContent('28 views (70%)')
   })
 
-  it('renderiza a barra de configuração rápida de CTA no VideoMetricsTab e salva novo horário', async () => {
+  it('renderiza o painel recolhível de Partes da VSL no VideoMetricsTab e salva horário da Oferta (CTA)', async () => {
     vi.spyOn(api, 'fetchVideoMetrics').mockResolvedValue(mockMetricsWithCta)
     const updateSpy = vi.spyOn(api, 'updateVideo').mockResolvedValue({
       ...mockVideo,
       player_settings: {
         ...mockVideo.player_settings,
         cta_time: 195, // 03:15
+        vsl_parts: [
+          { id: 'p-oferta', name: 'Oferta', start_seconds: 195, is_offer: true, color: '#f59e0b' },
+        ],
       },
     })
     const showToast = vi.fn()
 
     render(<VideoMetricsTab video={mockVideo} showToast={showToast} />)
 
-    // Verifica card de configuração
-    expect(screen.getByTestId('metrics-cta-config-card')).toBeInTheDocument()
-    expect(screen.getByText('Configurar Momento da Oferta (CTA)')).toBeInTheDocument()
+    // Painel começa recolhido
+    expect(screen.getByTestId('vsl-parts-panel-card')).toBeInTheDocument()
+    expect(screen.queryByTestId('vsl-parts-panel-body')).not.toBeInTheDocument()
 
-    const inputMin = screen.getByTestId('input-cta-minutes')
-    const inputSec = screen.getByTestId('input-cta-seconds')
-    const btnSave = screen.getByTestId('btn-save-cta-time')
+    // Expande o painel recolhível e adiciona parte de Oferta em 03:15
+    fireEvent.click(screen.getByTestId('vsl-parts-toggle-btn'))
+    fireEvent.click(screen.getByTestId('vsl-parts-add-btn'))
 
-    // Altera para 3 minutos e 15 segundos
-    fireEvent.change(inputMin, { target: { value: '3' } })
-    fireEvent.change(inputSec, { target: { value: '15' } })
-    fireEvent.click(btnSave)
+    fireEvent.change(screen.getByTestId('vsl-part-name-0'), { target: { value: 'Oferta' } })
+    fireEvent.change(screen.getByTestId('vsl-part-min-0'), { target: { value: '3' } })
+    fireEvent.change(screen.getByTestId('vsl-part-sec-0'), { target: { value: '15' } })
+    fireEvent.click(screen.getByTestId('vsl-part-offer-0'))
+    fireEvent.click(screen.getByTestId('vsl-parts-save-btn'))
 
     await waitFor(() => {
       expect(updateSpy).toHaveBeenCalledWith(mockVideo.id, {
         player_settings: expect.objectContaining({
           cta_time: 195,
+          vsl_parts: [
+            expect.objectContaining({
+              name: 'Oferta',
+              start_seconds: 195,
+              is_offer: true,
+            }),
+          ],
         }),
       })
-      expect(showToast).toHaveBeenCalledWith('Momento da oferta (CTA) salvo com sucesso!')
+      expect(showToast).toHaveBeenCalledWith('Partes da VSL salvas com sucesso!')
     })
   })
 })

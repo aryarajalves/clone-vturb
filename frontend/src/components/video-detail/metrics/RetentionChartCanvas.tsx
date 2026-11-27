@@ -1,44 +1,54 @@
 import React from 'react'
-import { Play } from 'lucide-react'
-import type { Video } from '../../../types/video'
-import { getMediaUrl } from '../../../services/api'
 import { getYCoordinate } from './retentionChartHelpers'
+
+export interface ChartVslPartMarker {
+  id: string
+  name: string
+  startFormatted: string
+  xPercent: number
+  retentionPercent: number
+  isOffer: boolean
+  color: string
+}
 
 interface RetentionChartCanvasProps {
   chartRef: React.RefObject<HTMLDivElement | null>
   onMouseMove: (e: React.MouseEvent<HTMLDivElement>) => void
-  video: Video
+  onMouseEnter?: () => void
+  onMouseLeave?: () => void
   activeAreaD: string
   activePathD: string
   showConversions: boolean
   ctrPercent: number
   ctaXPercent?: number
   ctaLabel?: string
+  vslParts?: ChartVslPartMarker[]
   children: React.ReactNode
 }
 
 export const RetentionChartCanvas: React.FC<RetentionChartCanvasProps> = ({
   chartRef,
   onMouseMove,
-  video,
+  onMouseEnter,
+  onMouseLeave,
   activeAreaD,
   activePathD,
   showConversions,
   ctrPercent,
   ctaXPercent,
   ctaLabel,
+  vslParts = [],
   children,
 }) => {
-  // Proporção de acordo com o vídeo (16:9 padrão ou 9:16 vertical)
-  const isVertical = video.player_settings?.aspect_ratio === '9:16'
-  const aspectRatioValue = isVertical ? '9 / 16' : '16 / 9'
-  const defaultWidth = isVertical ? '140px' : '400px'
+  const hasOfferPartMarker = vslParts.some((p) => p.isOffer && p.xPercent > 0 && p.xPercent <= 100)
 
   return (
     <div
       ref={chartRef}
       data-testid="vturb-chart-canvas"
       onMouseMove={onMouseMove}
+      onMouseEnter={onMouseEnter}
+      onMouseLeave={onMouseLeave}
       style={{
         flex: 1,
         position: 'relative',
@@ -67,69 +77,6 @@ export const RetentionChartCanvas: React.FC<RetentionChartCanvasProps> = ({
         <div style={{ borderTop: '1px solid rgba(255, 255, 255, 0.07)', width: '100%' }} />
         <div style={{ borderTop: '1px solid rgba(255, 255, 255, 0.07)', width: '100%' }} />
         <div style={{ borderTop: '1px solid rgba(255, 255, 255, 0.07)', width: '100%' }} />
-      </div>
-
-      {/* Imagem Central do Vídeo Estilo VTurb */}
-      <div
-        data-testid="vturb-chart-video-thumbnail"
-        style={{
-          position: 'absolute',
-          left: '50%',
-          top: '10px',
-          bottom: '20px',
-          transform: 'translateX(-50%)',
-          width: defaultWidth,
-          aspectRatio: aspectRatioValue,
-          maxWidth: '85%',
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'center',
-          overflow: 'hidden',
-          borderRadius: '8px',
-          boxShadow: '0 0 35px rgba(0, 0, 0, 0.95)',
-          border: '1px solid rgba(255, 255, 255, 0.12)',
-          zIndex: 1,
-          pointerEvents: 'none',
-        }}
-      >
-        {video.thumbnail_url ? (
-          <img
-            src={getMediaUrl(video.thumbnail_url)}
-            alt={video.title}
-            style={{
-              width: '100%',
-              height: '100%',
-              objectFit: 'cover',
-              opacity: 0.95,
-            }}
-          />
-        ) : (
-          <div
-            style={{
-              width: '100%',
-              height: '100%',
-              background: 'linear-gradient(180deg, #1e293b 0%, #090d16 100%)',
-              display: 'flex',
-              flexDirection: 'column',
-              alignItems: 'center',
-              justifyContent: 'center',
-              color: '#94a3b8',
-              padding: '0.75rem',
-              textAlign: 'center',
-            }}
-          >
-            <Play size={26} color="#10b981" />
-            <span style={{ fontSize: '0.72rem', marginTop: '0.4rem', fontWeight: 600 }}>{video.title}</span>
-          </div>
-        )}
-        <div
-          style={{
-            position: 'absolute',
-            inset: 0,
-            background:
-              'linear-gradient(90deg, rgba(0,0,0,0.5) 0%, transparent 20%, transparent 80%, rgba(0,0,0,0.5) 100%)',
-          }}
-        />
       </div>
 
       {/* Curva SVG Neon de Retenção e Audiência */}
@@ -173,7 +120,25 @@ export const RetentionChartCanvas: React.FC<RetentionChartCanvasProps> = ({
             strokeDasharray="4 4"
           />
         )}
-        {ctaXPercent !== undefined && ctaXPercent > 0 && ctaXPercent <= 100 && (
+        {vslParts.map(
+          (part) =>
+            part.xPercent > 0 &&
+            part.xPercent <= 100 && (
+              <line
+                key={part.id}
+                data-testid={`chart-part-marker-line-${part.id}`}
+                x1={part.xPercent * 10}
+                y1="0"
+                x2={part.xPercent * 10}
+                y2="200"
+                stroke={part.isOffer ? '#f59e0b' : part.color}
+                strokeWidth={part.isOffer ? '1.8' : '1.3'}
+                strokeDasharray="3 3"
+                opacity="0.8"
+              />
+            )
+        )}
+        {!hasOfferPartMarker && ctaXPercent !== undefined && ctaXPercent > 0 && ctaXPercent <= 100 && (
           <line
             data-testid="chart-cta-marker-line"
             x1={ctaXPercent * 10}
@@ -188,8 +153,39 @@ export const RetentionChartCanvas: React.FC<RetentionChartCanvasProps> = ({
         )}
       </svg>
 
+      {/* Badges das Partes da VSL no Topo do Gráfico */}
+      {vslParts.map(
+        (part) =>
+          part.xPercent > 0 &&
+          part.xPercent <= 100 && (
+            <div
+              key={part.id}
+              data-testid={`chart-part-badge-${part.id}`}
+              style={{
+                position: 'absolute',
+                left: `${part.xPercent}%`,
+                top: '8px',
+                transform: 'translateX(-50%)',
+                background: part.isOffer ? 'rgba(245, 158, 11, 0.92)' : 'rgba(15, 23, 42, 0.88)',
+                color: '#ffffff',
+                border: `1px solid ${part.isOffer ? 'rgba(251, 191, 36, 0.8)' : part.color}`,
+                fontSize: '0.65rem',
+                fontWeight: 700,
+                padding: '0.12rem 0.4rem',
+                borderRadius: '4px',
+                zIndex: 3,
+                pointerEvents: 'none',
+                whiteSpace: 'nowrap',
+              }}
+            >
+              {part.isOffer ? '🎯 ' : ''}
+              {part.name} · {Math.round(part.retentionPercent)}%
+            </div>
+          )
+      )}
+
       {/* Badge Flutuante no Topo da Linha da Oferta */}
-      {ctaXPercent !== undefined && ctaXPercent > 0 && ctaXPercent <= 100 && (
+      {!hasOfferPartMarker && ctaXPercent !== undefined && ctaXPercent > 0 && ctaXPercent <= 100 && (
         <div
           data-testid="chart-cta-badge"
           style={{

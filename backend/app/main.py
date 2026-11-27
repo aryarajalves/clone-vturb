@@ -1,12 +1,17 @@
 import logging
 from pathlib import Path
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, Request, Depends, HTTPException, status
 from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
+from fastapi.security import HTTPBasic, HTTPBasicCredentials
+from fastapi.openapi.docs import get_swagger_ui_html, get_redoc_html
+from sqlalchemy.orm import Session
 from contextlib import asynccontextmanager
+from slowapi.errors import RateLimitExceeded
 from app.core.config import settings
-from app.core.database import SessionLocal
+from app.core.database import SessionLocal, get_db
+from app.core.rate_limit import limiter, rate_limit_exceeded_handler
 from app.models.user import User
 from app.core.security import hash_password, verify_password
 from app.api.health import router as health_router
@@ -59,16 +64,43 @@ def init_super_admin():
         db.close()
 
 def init_db():
-    """Garante que todas as tabelas mapeadas no SQLAlchemy existam no banco de dados."""
+    """Garante que todas as tabelas e índices mapeados no SQLAlchemy existam no banco de dados."""
+    direct_engine = None
     try:
-        from app.core.database import Base, engine
+        from sqlalchemy import text
+        from app.core.database import Base, engine, create_direct_engine
         import app.models.video  # noqa: F401
         import app.models.user   # noqa: F401
         import app.models.backup # noqa: F401
-        Base.metadata.create_all(bind=engine)
-        logger.info("Tabelas do banco de dados verificadas e inicializadas com sucesso.")
+
+        target_engine = engine
+        if (settings.DIRECT_DATABASE_URL or "").strip():
+            direct_engine = create_direct_engine()
+            target_engine = direct_engine
+
+        Base.metadata.create_all(bind=target_engine)
+
+        # Garante índices de performance em bases já existentes (idempotente)
+        index_statements = [
+            "CREATE INDEX IF NOT EXISTS ix_video_analytics_session_id ON video_analytics (session_id)",
+            "CREATE INDEX IF NOT EXISTS ix_video_analytics_video_event_created ON video_analytics (video_id, event_type, created_at)",
+            "CREATE INDEX IF NOT EXISTS ix_video_analytics_video_session_event_created ON video_analytics (video_id, session_id, event_type, created_at)",
+            "CREATE INDEX IF NOT EXISTS ix_video_leads_video_lead_id ON video_leads (video_id, lead_id)",
+            "CREATE INDEX IF NOT EXISTS ix_video_leads_video_phone ON video_leads (video_id, phone)",
+            "CREATE INDEX IF NOT EXISTS ix_video_leads_video_session ON video_leads (video_id, session_id)",
+            "CREATE INDEX IF NOT EXISTS ix_video_leads_video_last_seen ON video_leads (video_id, last_seen_at)",
+            "CREATE INDEX IF NOT EXISTS ix_video_leads_video_first_play ON video_leads (video_id, first_play_at)",
+        ]
+        with target_engine.begin() as conn:
+            for stmt in index_statements:
+                conn.execute(text(stmt))
+
+        logger.info("Tabelas e índices do banco de dados verificados e inicializados com sucesso.")
     except Exception as exc:
         logger.error(f"Erro ao inicializar tabelas do banco de dados: {exc}")
+    finally:
+        if direct_engine is not None:
+            direct_engine.dispose()
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -80,8 +112,50 @@ app = FastAPI(
     title=settings.PROJECT_NAME,
     description="API do ProjetoVturb desenvolvida com FastAPI e PostgreSQL",
     version="0.1.0",
-    lifespan=lifespan
+    lifespan=lifespan,
+    docs_url=None,
+    redoc_url=None,
+    openapi_url=None,
 )
+
+app.state.limiter = limiter
+app.add_exception_handler(RateLimitExceeded, rate_limit_exceeded_handler)
+
+docs_basic_auth = HTTPBasic(auto_error=False)
+
+
+def verify_docs_super_admin(
+    credentials: HTTPBasicCredentials = Depends(docs_basic_auth),
+    db: Session = Depends(get_db),
+) -> User:
+    """Exige credenciais do Super Admin para acessar /docs, /redoc e /openapi.json."""
+    if not credentials or not credentials.username or not credentials.password:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Autenticação de Super Admin necessária para acessar a documentação.",
+            headers={"WWW-Authenticate": "Basic"},
+        )
+
+    email_clean = credentials.username.strip().lower()
+    official_email = settings.SUPER_ADMIN_EMAIL.strip().lower()
+    user = db.query(User).filter(User.email.ilike(email_clean)).first()
+
+    is_super = bool(
+        user
+        and (
+            bool(user.is_super_admin)
+            or user.role == "super_admin"
+            or user.email.strip().lower() == official_email
+        )
+    )
+    if not is_super or not verify_password(credentials.password, user.password_hash):
+        logger.warning(f"Tentativa não autorizada de acesso ao /docs com usuário: {email_clean}")
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Credenciais de Super Admin inválidas.",
+            headers={"WWW-Authenticate": "Basic"},
+        )
+    return user
 
 # Exception Handler Global (regra obrigatória)
 @app.exception_handler(Exception)
@@ -119,6 +193,27 @@ def root():
         "docs": "/docs",
         "health": "/health/"
     }
+
+
+@app.get("/openapi.json", include_in_schema=False)
+def get_protected_openapi(_admin: User = Depends(verify_docs_super_admin)):
+    return JSONResponse(app.openapi())
+
+
+@app.get("/docs", include_in_schema=False)
+def get_protected_docs(_admin: User = Depends(verify_docs_super_admin)):
+    return get_swagger_ui_html(
+        openapi_url="/openapi.json",
+        title=f"{settings.PROJECT_NAME} - Documentação API",
+    )
+
+
+@app.get("/redoc", include_in_schema=False)
+def get_protected_redoc(_admin: User = Depends(verify_docs_super_admin)):
+    return get_redoc_html(
+        openapi_url="/openapi.json",
+        title=f"{settings.PROJECT_NAME} - ReDoc",
+    )
 
 if __name__ == "__main__":
     import uvicorn

@@ -36,6 +36,17 @@ def test_production_environment_variables_settings():
     assert hasattr(s, "BREVO_SENDER_EMAIL")
     assert hasattr(s, "BREVO_SENDER_NAME")
 
+    # 6. Redis Write-Behind e Worker
+    assert hasattr(s, "REDIS_URL")
+    assert hasattr(s, "TELEMETRY_FLUSH_INTERVAL_SECONDS")
+    assert hasattr(s, "TELEMETRY_FLUSH_BATCH_SIZE")
+    assert hasattr(s, "METRICS_CACHE_TTL_SECONDS")
+    assert s.TELEMETRY_FLUSH_INTERVAL_SECONDS == 15
+
+    # 7. API Key e Rate Limiting
+    assert hasattr(s, "API_SECRET_KEY")
+    assert hasattr(s, "RATE_LIMIT_ENABLED")
+
 def test_init_db_runs_without_exceptions():
     """Valida se a função init_db cria/valida as tabelas com sucesso."""
     init_db()
@@ -61,9 +72,10 @@ def test_docker_compose_production_structure():
         assert "services" in compose_data
         services = compose_data["services"]
 
-        # Deve conter apenas backend e frontend
+        # Deve conter backend, frontend e worker (sem postgres local)
         assert "backend" in services
         assert "frontend" in services
+        assert "worker" in services
         assert "postgres" not in services, "A stack de produção não deve conter o container postgres local."
 
         # Backend checks
@@ -85,12 +97,22 @@ def test_docker_compose_production_structure():
         assert "deploy" in frontend
         assert any("traefik.enable=true" in l for l in frontend["deploy"].get("labels", []))
 
+        # Worker checks
+        worker = services["worker"]
+        assert worker.get("command") == ["python", "-m", "app.worker"]
+        assert worker.get("networks") == ["network_swarm_public"]
+        assert worker.get("hostname") == "{{.Service.Name}}.{{.Task.Slot}}"
+        assert "environment" in worker
+        assert "deploy" in worker
+
         # Valida que só existe 1 rede e que ela é a network_swarm_public
         assert "networks" in compose_data
         assert list(compose_data["networks"].keys()) == ["network_swarm_public"]
         assert compose_data["networks"]["network_swarm_public"].get("external") is True
 
-        # Valida que environment do frontend contém as mesmas variáveis do backend
+        # Valida que environment do frontend e do worker contêm as mesmas variáveis do backend
         backend_env_keys = [e.split("=")[0] if isinstance(e, str) else e for e in backend["environment"]]
         frontend_env_keys = [e.split("=")[0] if isinstance(e, str) else e for e in frontend["environment"]]
+        worker_env_keys = [e.split("=")[0] if isinstance(e, str) else e for e in worker["environment"]]
         assert set(backend_env_keys) == set(frontend_env_keys)
+        assert set(backend_env_keys) == set(worker_env_keys)

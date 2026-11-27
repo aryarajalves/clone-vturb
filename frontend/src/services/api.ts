@@ -10,38 +10,27 @@ import type {
   BulkDeleteResponse,
 } from '../types/auth'
 import { getApiBaseUrl, API_BASE } from './apiConfig'
-export { getApiBaseUrl, API_BASE }
-
-const TOKEN_KEY = 'vturb_access_token'
-
-export function getAuthToken(): string | null {
-  return localStorage.getItem(TOKEN_KEY)
-}
-
-export function setAuthToken(token: string): void {
-  localStorage.setItem(TOKEN_KEY, token)
-}
-
-export function removeAuthToken(): void {
-  localStorage.removeItem(TOKEN_KEY)
-}
-
-export function authHeaders(): Record<string, string> {
-  const token = getAuthToken()
-  if (!token) return {}
-  return { Authorization: `Bearer ${token}` }
-}
-
-export function handleAuthResponse(res: Response): void {
-  if (res.status === 401) {
-    removeAuthToken()
-    if (typeof window !== 'undefined') {
-      window.dispatchEvent(new CustomEvent('auth:session_expired'))
-    }
-  }
+import {
+  getAuthToken,
+  setAuthToken,
+  removeAuthToken,
+  authHeaders,
+  handleAuthResponse,
+  getMediaUrl,
+} from './apiHelpers'
+export {
+  getApiBaseUrl,
+  API_BASE,
+  getAuthToken,
+  setAuthToken,
+  removeAuthToken,
+  authHeaders,
+  handleAuthResponse,
+  getMediaUrl,
 }
 
 export { fetchVideoLeads, trackLeadPlay } from './leadsApi'
+export { uploadFile } from './uploadApi'
 
 
 export async function loginApi(credentials: { email: string; password: string }): Promise<LoginResponse> {
@@ -192,56 +181,32 @@ export async function sendTelemetryEvent(
     lead_id?: string
     name?: string
     phone?: string
-  }
+  },
+  options?: { useBeacon?: boolean }
 ): Promise<void> {
+  const endpoint = `${API_BASE}/videos/${videoId}/events`
+
+  if (options?.useBeacon && typeof navigator !== 'undefined' && typeof navigator.sendBeacon === 'function') {
+    try {
+      const blob = new Blob([JSON.stringify(event)], { type: 'application/json' })
+      if (navigator.sendBeacon(endpoint, blob)) {
+        return
+      }
+    } catch (err) {
+      console.warn('Falha no sendBeacon de telemetria; tentando fetch keepalive.', err)
+    }
+  }
+
   try {
-    await fetch(`${API_BASE}/videos/${videoId}/events`, {
+    await fetch(endpoint, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(event),
+      keepalive: true,
     })
   } catch (err) {
     console.error('Erro ao enviar telemetria:', err)
   }
-}
-
-export async function uploadFile(file: File): Promise<{ filename: string; url: string }> {
-  const formData = new FormData()
-  formData.append('file', file)
-
-  const res = await fetch(`${API_BASE}/videos/upload`, {
-    method: 'POST',
-    headers: {
-      ...authHeaders(),
-    },
-    body: formData,
-  })
-  handleAuthResponse(res)
-
-  if (!res.ok) {
-    const errorData = await res.json().catch(() => ({}))
-    throw new Error(errorData.detail || 'Falha ao realizar upload do arquivo.')
-  }
-
-  const data = await res.json()
-  return {
-    filename: data.filename,
-    url: getMediaUrl(data.url),
-  }
-}
-
-export function getMediaUrl(url?: string): string {
-  if (!url) return ''
-  if (url.startsWith('http://') || url.startsWith('https://') || url.startsWith('blob:') || url.startsWith('data:')) {
-    // Corrige URL do Backblaze B2 quando montada erroneamente com /file/ no endpoint S3
-    let normalized = url.replace(/(https?:\/\/s3\.[^/]+\.backblazeb2\.com)\/file\//, '$1/')
-    // Corrige URL de CDN Backblaze/Cloudflare se tiver sido salva sem o segmento obrigatório /file/
-    if (normalized.includes('/zap-voice/') && !normalized.includes('/file/zap-voice/') && !normalized.includes('.backblazeb2.com')) {
-      normalized = normalized.replace('/zap-voice/', '/file/zap-voice/')
-    }
-    return normalized
-  }
-  return `${API_BASE}${url}`
 }
 
 export async function fetchUsers(): Promise<User[]> {

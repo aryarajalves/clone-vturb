@@ -1,23 +1,35 @@
 import os
+import math
 import shutil
 import uuid
 from typing import List, Optional
 from pathlib import Path
 from datetime import datetime, timezone, timedelta
 from zoneinfo import ZoneInfo
-from fastapi import APIRouter, Depends, HTTPException, status, UploadFile, File, Query
+from fastapi import APIRouter, Depends, HTTPException, Request, Response, status, UploadFile, File, Query
 
 BRT_TZ = ZoneInfo("America/Sao_Paulo")
 
 import logging
 from sqlalchemy.orm import Session
-from sqlalchemy import func
+from sqlalchemy import func, and_, or_, case
 
+from app.core.config import settings
+from app.core.cache import InMemoryTTLCache
 from app.core.database import get_db
+from app.core.rate_limit import limiter
 from app.models.video import Video, VideoAnalytics, VideoLead
 from app.models.user import User
-from app.api.deps import get_current_user
-from app.services.storage import storage_service
+from app.api.deps import get_current_user_or_api_key, verify_webhook_api_key
+from app.services.storage import storage_service, ALLOWED_UPLOAD_EXTENSIONS
+from app.services.telemetry_buffer import telemetry_buffer, sync_video_lead_progress
+from app.services.video_metrics import (
+    compute_hourly_distribution,
+    compute_vsl_parts_metrics,
+    count_audience_at_second,
+    format_mm_ss,
+    resolve_cta_time_seconds,
+)
 from app.schemas.video import (
     VideoCreate,
     VideoUpdate,
@@ -32,11 +44,51 @@ from app.schemas.video import (
     VideoLeadPlayPayload,
     VideoLeadItemResponse,
     VideoLeadsListResponse,
+    PresignedUploadRequest,
+    PresignedUploadResponse,
 )
 
 logger = logging.getLogger("projetovturb")
 
 router = APIRouter(prefix="/videos", tags=["Videos"])
+
+embed_video_cache = InMemoryTTLCache(
+    default_ttl_seconds=settings.EMBED_CACHE_TTL_SECONDS,
+    max_items=settings.EMBED_CACHE_MAX_ITEMS,
+)
+metrics_cache = InMemoryTTLCache(
+    default_ttl_seconds=settings.METRICS_CACHE_TTL_SECONDS,
+    max_items=500,
+)
+
+
+def _invalidate_video_metrics_cache(video_id: str) -> None:
+    metrics_cache.delete_prefix(f"{video_id}:")
+
+
+def _get_video_meta_cached(db: Session, video_id: str) -> VideoResponse:
+    """Obtém metadados do vídeo reutilizando o embed_video_cache para evitar SELECTs repetidos em eventos."""
+    cached = embed_video_cache.get(video_id)
+    if cached is not None:
+        return cached
+
+    video = db.query(Video).filter(Video.id == video_id).first()
+    if not video:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Vídeo não encontrado.")
+
+    payload = VideoResponse(
+        id=video.id,
+        title=video.title,
+        video_url=video.video_url,
+        thumbnail_url=video.thumbnail_url,
+        duration=video.duration or 0.0,
+        plays_count=get_single_plays_count(db, video.id),
+        player_settings=video.player_settings or {},
+        created_at=video.created_at,
+        updated_at=video.updated_at,
+    )
+    embed_video_cache.set(video_id, payload)
+    return payload
 
 
 def get_plays_count_map(db: Session) -> dict:
@@ -63,7 +115,7 @@ def list_videos(
     skip: Optional[int] = Query(0, ge=0),
     limit: Optional[int] = Query(None, ge=1),
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(get_current_user_or_api_key),
 ):
     query = db.query(Video).order_by(Video.created_at.desc())
     if skip:
@@ -92,7 +144,7 @@ def list_videos(
 def create_video(
     payload: VideoCreate,
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(get_current_user_or_api_key),
 ):
     video = Video(
         title=payload.title,
@@ -119,16 +171,10 @@ def create_video(
 @router.post("/upload")
 def upload_video_file(
     file: UploadFile = File(...),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(get_current_user_or_api_key),
 ):
-    allowed_extensions = {
-        # Vídeos
-        ".mp4", ".webm", ".mov", ".m4v",
-        # Imagens para capas/thumbnails
-        ".png", ".jpg", ".jpeg", ".webp", ".gif", ".svg"
-    }
     ext = Path(file.filename).suffix.lower()
-    if ext not in allowed_extensions:
+    if ext not in ALLOWED_UPLOAD_EXTENSIONS:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=f"Formato de arquivo não suportado: {ext}. Utilize MP4, WebM, MOV, PNG ou JPG."
@@ -146,11 +192,33 @@ def upload_video_file(
     }
 
 
+@router.post("/upload/presign", response_model=PresignedUploadResponse)
+def create_presigned_upload_url(
+    payload: PresignedUploadRequest,
+    current_user: User = Depends(get_current_user_or_api_key),
+):
+    ext = Path(payload.filename).suffix.lower()
+    if ext not in ALLOWED_UPLOAD_EXTENSIONS:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Formato de arquivo não suportado: {ext}. Utilize MP4, WebM, MOV, PNG ou JPG."
+        )
+
+    presigned = storage_service.create_presigned_upload(
+        original_filename=payload.filename,
+        content_type=payload.content_type,
+    )
+    if presigned:
+        return PresignedUploadResponse(direct_upload=True, **presigned)
+
+    return PresignedUploadResponse(direct_upload=False)
+
+
 @router.post("/bulk-delete", response_model=BulkDeleteResponse)
 def bulk_delete_videos(
     payload: BulkDeleteRequest,
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(get_current_user_or_api_key),
 ):
     if not payload.video_ids:
         return BulkDeleteResponse(deleted_count=0, deleted_ids=[])
@@ -161,6 +229,9 @@ def bulk_delete_videos(
     for video in videos:
         db.delete(video)
     db.commit()
+    embed_video_cache.delete_many(deleted_ids)
+    for vid in deleted_ids:
+        _invalidate_video_metrics_cache(vid)
 
     return BulkDeleteResponse(
         deleted_count=len(deleted_ids),
@@ -169,12 +240,36 @@ def bulk_delete_videos(
 
 
 @router.get("/{video_id}", response_model=VideoResponse)
-def get_video(video_id: str, db: Session = Depends(get_db)):
+@limiter.limit("120/minute")
+def get_video(request: Request, video_id: str, response: Response, db: Session = Depends(get_db)):
+    ttl = embed_video_cache.default_ttl_seconds
+    cached = embed_video_cache.get(video_id)
+    if cached is not None:
+        response.headers["X-Embed-Cache"] = "HIT"
+        if ttl > 0:
+            response.headers["Cache-Control"] = f"public, max-age={ttl}"
+        return cached
+
     video = db.query(Video).filter(Video.id == video_id).first()
     if not video:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Vídeo não encontrado.")
-    video.plays_count = get_single_plays_count(db, video.id)
-    return video
+
+    payload = VideoResponse(
+        id=video.id,
+        title=video.title,
+        video_url=video.video_url,
+        thumbnail_url=video.thumbnail_url,
+        duration=video.duration or 0.0,
+        plays_count=get_single_plays_count(db, video.id),
+        player_settings=video.player_settings or {},
+        created_at=video.created_at,
+        updated_at=video.updated_at,
+    )
+    embed_video_cache.set(video_id, payload)
+    response.headers["X-Embed-Cache"] = "MISS"
+    if ttl > 0:
+        response.headers["Cache-Control"] = f"public, max-age={ttl}"
+    return payload
 
 
 @router.put("/{video_id}", response_model=VideoResponse)
@@ -182,7 +277,7 @@ def update_video(
     video_id: str,
     payload: VideoUpdate,
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(get_current_user_or_api_key),
 ):
     video = db.query(Video).filter(Video.id == video_id).first()
     if not video:
@@ -201,6 +296,8 @@ def update_video(
 
     db.commit()
     db.refresh(video)
+    embed_video_cache.delete(video_id)
+    _invalidate_video_metrics_cache(video_id)
     video.plays_count = get_single_plays_count(db, video.id)
     return video
 
@@ -209,7 +306,7 @@ def update_video(
 def delete_video(
     video_id: str,
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(get_current_user_or_api_key),
 ):
     video = db.query(Video).filter(Video.id == video_id).first()
     if not video:
@@ -217,6 +314,8 @@ def delete_video(
 
     db.delete(video)
     db.commit()
+    embed_video_cache.delete(video_id)
+    _invalidate_video_metrics_cache(video_id)
     return None
 
 
@@ -315,6 +414,7 @@ def process_lead_play(db: Session, payload: VideoLeadPlayPayload) -> VideoLead:
 
     db.commit()
     db.refresh(lead)
+    _invalidate_video_metrics_cache(lead.video_id)
     logger.info(f"Lead play registrado: video_id={lead.video_id}, nome={lead.name}, phone={lead.phone}, lead_id={lead.lead_id}")
     return lead
 
@@ -322,10 +422,13 @@ def process_lead_play(db: Session, payload: VideoLeadPlayPayload) -> VideoLead:
 @router.post("/lead-event", status_code=status.HTTP_201_CREATED)
 @router.post("/lead-play", status_code=status.HTTP_201_CREATED)
 @router.post("/{video_id}/lead-play", status_code=status.HTTP_201_CREATED)
+@limiter.limit("30/minute")
 def record_lead_play(
+    request: Request,
     payload: VideoLeadPlayPayload,
     video_id: Optional[str] = None,
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
+    _: None = Depends(verify_webhook_api_key),
 ):
     if video_id and not payload.video_id:
         payload.video_id = video_id
@@ -412,8 +515,11 @@ def get_video_leads(
     period: Optional[str] = Query("all", description="today, yesterday, 7d, 30d, 1y, all, custom"),
     start_date: Optional[str] = Query(None, description="YYYY-MM-DD ou ISO"),
     end_date: Optional[str] = Query(None, description="YYYY-MM-DD ou ISO"),
+    page: Optional[int] = Query(None, ge=1, description="Página opcional (1..N)"),
+    page_size: Optional[int] = Query(None, ge=1, le=200, description="Itens por página opcional"),
+    search: Optional[str] = Query(None, description="Filtro opcional por nome, telefone ou lead_id"),
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(get_current_user_or_api_key),
 ):
     video = db.query(Video).filter(Video.id == video_id).first()
     if not video:
@@ -423,18 +529,58 @@ def get_video_leads(
 
     leads_query = db.query(VideoLead).filter(VideoLead.video_id == video_id)
     if start_dt:
-        leads_query = leads_query.filter(func.coalesce(VideoLead.first_play_at, VideoLead.created_at) >= start_dt)
+        leads_query = leads_query.filter(
+            or_(
+                VideoLead.first_play_at >= start_dt,
+                and_(VideoLead.first_play_at.is_(None), VideoLead.created_at >= start_dt),
+            )
+        )
     if end_dt:
-        leads_query = leads_query.filter(func.coalesce(VideoLead.first_play_at, VideoLead.created_at) <= end_dt)
+        leads_query = leads_query.filter(
+            or_(
+                VideoLead.first_play_at <= end_dt,
+                and_(VideoLead.first_play_at.is_(None), VideoLead.created_at <= end_dt),
+            )
+        )
+    if search and search.strip():
+        term = f"%{search.strip()}%"
+        leads_query = leads_query.filter(
+            or_(
+                VideoLead.name.ilike(term),
+                VideoLead.phone.ilike(term),
+                VideoLead.lead_id.ilike(term),
+            )
+        )
 
-    leads = leads_query.order_by(VideoLead.last_seen_at.desc()).all()
-    total_leads = len(leads)
-    leads_reached_cta = sum(1 for l in leads if l.reached_cta)
+    agg_row = leads_query.with_entities(
+        func.count(VideoLead.id),
+        func.coalesce(func.sum(case((VideoLead.reached_cta != 0, 1), else_=0)), 0),
+        func.coalesce(func.avg(VideoLead.max_progress_percent), 0.0),
+    ).first()
+    total_leads = int((agg_row[0] if agg_row else 0) or 0)
+    leads_reached_cta = int((agg_row[1] if agg_row else 0) or 0)
+    avg_retention_percent = round(float((agg_row[2] if agg_row else 0.0) or 0.0), 1)
+
+    ordered_query = leads_query.order_by(VideoLead.last_seen_at.desc())
+    total_pages: Optional[int] = None
+    if page is not None or page_size is not None:
+        eff_page = page or 1
+        eff_size = page_size or 20
+        total_pages = max(1, math.ceil(total_leads / eff_size)) if total_leads > 0 else 1
+        leads = ordered_query.offset((eff_page - 1) * eff_size).limit(eff_size).all()
+    else:
+        eff_page = None
+        eff_size = None
+        leads = ordered_query.all()
 
     return VideoLeadsListResponse(
         video_id=video_id,
         total_leads=total_leads,
         leads_reached_cta=leads_reached_cta,
+        page=eff_page,
+        page_size=eff_size,
+        total_pages=total_pages,
+        avg_retention_percent=avg_retention_percent,
         leads=[
             VideoLeadItemResponse(
                 id=l.id,
@@ -458,10 +604,13 @@ def get_video_leads(
 
 
 @router.post("/{video_id}/events", status_code=status.HTTP_201_CREATED)
-def track_event(video_id: str, event: AnalyticsEventCreate, db: Session = Depends(get_db)):
-    video = db.query(Video).filter(Video.id == video_id).first()
-    if not video:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Vídeo não encontrado.")
+@limiter.limit("120/minute")
+def track_event(request: Request, video_id: str, event: AnalyticsEventCreate, db: Session = Depends(get_db)):
+    video = _get_video_meta_cached(db, video_id)
+
+    if telemetry_buffer.is_enabled():
+        if telemetry_buffer.enqueue_event(video_id, event.model_dump()):
+            return {"status": "queued", "event": event.event_type}
 
     # Prevenção de duplicação por disparo simultâneo ou StrictMode da mesma sessão (debounce de 1s para play)
     if event.session_id and event.event_type == "play":
@@ -479,61 +628,54 @@ def track_event(video_id: str, event: AnalyticsEventCreate, db: Session = Depend
         if existing:
             return {"status": "ignored_duplicate", "event": event.event_type}
 
-    record = VideoAnalytics(
-        video_id=video_id,
+    # Upsert leve de progresso contínuo por sessão (mantém apenas 1 linha watch_progress por sessão)
+    if event.event_type == "watch_progress" and event.session_id:
+        existing_progress = (
+            db.query(VideoAnalytics)
+            .filter(
+                VideoAnalytics.video_id == video_id,
+                VideoAnalytics.session_id == event.session_id,
+                VideoAnalytics.event_type == "watch_progress",
+            )
+            .first()
+        )
+        new_watch = float(event.watch_time_seconds or 0.0)
+        if existing_progress:
+            if new_watch > float(existing_progress.watch_time_seconds or 0.0):
+                existing_progress.watch_time_seconds = new_watch
+        else:
+            db.add(
+                VideoAnalytics(
+                    video_id=video_id,
+                    event_type="watch_progress",
+                    watch_time_seconds=new_watch,
+                    session_id=event.session_id,
+                    referer=event.referer,
+                )
+            )
+    else:
+        record = VideoAnalytics(
+            video_id=video_id,
+            event_type=event.event_type,
+            watch_time_seconds=event.watch_time_seconds or 0.0,
+            session_id=event.session_id,
+            referer=event.referer
+        )
+        db.add(record)
+
+    sync_video_lead_progress(
+        db=db,
+        video=video,
         event_type=event.event_type,
-        watch_time_seconds=event.watch_time_seconds or 0.0,
+        watch_time_seconds=float(event.watch_time_seconds or 0.0),
+        lead_id=event.lead_id,
+        phone=event.phone,
         session_id=event.session_id,
-        referer=event.referer
+        name=event.name,
     )
-    db.add(record)
-
-    # Sincroniza progresso com VideoLead caso exista correspondência por lead_id, phone ou session_id
-    if event.lead_id or event.session_id or event.phone:
-        matched_lead = None
-        lead_query = db.query(VideoLead).filter(VideoLead.video_id == video_id)
-        if event.lead_id:
-            matched_lead = lead_query.filter(VideoLead.lead_id == event.lead_id).first()
-        if not matched_lead and event.phone:
-            matched_lead = lead_query.filter(VideoLead.phone == event.phone).first()
-        if not matched_lead and event.session_id:
-            matched_lead = lead_query.filter(VideoLead.session_id == event.session_id).first()
-
-        if matched_lead:
-            now_utc = datetime.now(timezone.utc)
-            matched_lead.last_seen_at = now_utc
-            if event.name and not matched_lead.name:
-                matched_lead.name = event.name
-            if event.phone and not matched_lead.phone:
-                matched_lead.phone = event.phone
-            if event.watch_time_seconds and event.watch_time_seconds > (matched_lead.watch_time_seconds or 0.0):
-                matched_lead.watch_time_seconds = event.watch_time_seconds
-
-            dur = video.duration or 0.0
-            if dur > 0 and matched_lead.watch_time_seconds > 0:
-                calc_prog = min(100.0, round((matched_lead.watch_time_seconds / dur) * 100.0, 1))
-                if calc_prog > (matched_lead.max_progress_percent or 0.0):
-                    matched_lead.max_progress_percent = calc_prog
-
-            if event.event_type == "progress_25" and (matched_lead.max_progress_percent or 0) < 25.0:
-                matched_lead.max_progress_percent = 25.0
-            elif event.event_type == "progress_50" and (matched_lead.max_progress_percent or 0) < 50.0:
-                matched_lead.max_progress_percent = 50.0
-            elif event.event_type == "progress_75" and (matched_lead.max_progress_percent or 0) < 75.0:
-                matched_lead.max_progress_percent = 75.0
-            elif event.event_type == "progress_100":
-                matched_lead.max_progress_percent = 100.0
-
-            cta_time_sec = 0
-            if video.player_settings:
-                cta_time_sec = int(video.player_settings.get("cta_time") or 0)
-                if cta_time_sec <= 0 and isinstance(video.player_settings.get("pitch_delay"), dict):
-                    cta_time_sec = int(video.player_settings.get("pitch_delay", {}).get("time") or 0)
-
-            if event.event_type in ("cta_reached", "pitch_reached") or (cta_time_sec > 0 and (matched_lead.watch_time_seconds or 0) >= cta_time_sec):
-                matched_lead.reached_cta = 1
 
     db.commit()
+    _invalidate_video_metrics_cache(video_id)
     return {"status": "ok", "event": event.event_type}
 
 
@@ -544,13 +686,17 @@ def get_video_metrics(
     start_date: Optional[str] = Query(None, description="YYYY-MM-DD ou ISO"),
     end_date: Optional[str] = Query(None, description="YYYY-MM-DD ou ISO"),
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(get_current_user_or_api_key),
 ):
     video = db.query(Video).filter(Video.id == video_id).first()
     if not video:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Vídeo não encontrado.")
 
     start_dt, end_dt, period = resolve_period_range(period, start_date, end_date)
+    cache_key = f"{video_id}:{period}:{start_date or ''}:{end_date or ''}"
+    cached_metrics = metrics_cache.get(cache_key)
+    if cached_metrics is not None:
+        return cached_metrics
 
     base_query = db.query(VideoAnalytics).filter(VideoAnalytics.video_id == video_id)
     if start_dt:
@@ -623,116 +769,42 @@ def get_video_metrics(
     play_rate = round((plays / impressions * 100), 2) if impressions > 0 else 0.0
     ctr = round((clicks / plays * 100), 2) if plays > 0 else 0.0
 
-    # Distribuição Horária no Fuso Horário Oficial de Brasília (00h às 23h BRT)
-    hourly_data = {h: {"impressions": 0, "plays": 0, "clicks": 0} for h in range(24)}
-    events_created_list = base_query.with_entities(
-        VideoAnalytics.created_at, VideoAnalytics.event_type
-    ).all()
-
-    for ev_dt, ev_type in events_created_list:
-        if ev_dt:
-            # Garante que o timestamp UTC do banco seja convertido com precisão para o fuso de Brasília (BRT)
-            if ev_dt.tzinfo is None:
-                ev_dt = ev_dt.replace(tzinfo=timezone.utc)
-            ev_brt = ev_dt.astimezone(BRT_TZ)
-            h = ev_brt.hour
-            if ev_type == "impression":
-                hourly_data[h]["impressions"] += 1
-            elif ev_type == "play":
-                hourly_data[h]["plays"] += 1
-            elif ev_type == "click":
-                hourly_data[h]["clicks"] += 1
-
-    hourly_distribution: List[HourlyMetric] = []
-    max_activity = -1
-    peak_h: Optional[int] = None
-
-    for h in range(24):
-        impr = hourly_data[h]["impressions"]
-        ply = hourly_data[h]["plays"]
-        clk = hourly_data[h]["clicks"]
-        activity = impr + ply
-        if activity > max_activity and activity > 0:
-            max_activity = activity
-            peak_h = h
-        hourly_distribution.append(
-            HourlyMetric(
-                hour=h,
-                label=f"{h:02d}:00",
-                impressions=impr,
-                plays=ply,
-                clicks=clk,
-            )
-        )
-
-    peak_hour: Optional[PeakHour] = None
-    if peak_h is not None:
-        next_h = (peak_h + 1) % 24
-        peak_hour = PeakHour(
-            hour=peak_h,
-            label=f"{peak_h:02d}:00 - {next_h:02d}:00",
-            impressions=hourly_data[peak_h]["impressions"],
-            plays=hourly_data[peak_h]["plays"],
-            total_activity=max_activity,
-        )
+    # Distribuição Horária no Fuso Horário Oficial de Brasília (00h às 23h BRT) via agregação SQL
+    hourly_distribution, peak_hour = compute_hourly_distribution(db, base_query, BRT_TZ)
 
     start_date_iso = start_dt.astimezone(BRT_TZ).isoformat() if start_dt else None
     end_date_iso = end_dt.astimezone(BRT_TZ).isoformat() if end_dt else None
 
     # Métrica da Oferta (CTA / Pitch) configurada no vídeo (sempre por pessoa única / session_id)
+    aud_base = unique_plays if unique_plays > 0 else plays
     cta_metric: Optional[CtaMetric] = None
-    cta_time_sec = 0
-    if video.player_settings:
-        cta_time_sec = int(video.player_settings.get("cta_time") or 0)
-        if cta_time_sec <= 0 and isinstance(video.player_settings.get("pitch_delay"), dict):
-            cta_time_sec = int(video.player_settings.get("pitch_delay", {}).get("time") or 0)
+    cta_time_sec = resolve_cta_time_seconds(video.player_settings)
 
     if cta_time_sec > 0:
-        mins = cta_time_sec // 60
-        secs = cta_time_sec % 60
-        fmt = f"{mins:02d}:{secs:02d}"
-
-        eligible_events = ["cta_reached", "pitch_reached"]
-        dur = video.duration or 0.0
-        if dur > 0:
-            if dur * 0.25 >= cta_time_sec:
-                eligible_events.append("progress_25")
-            if dur * 0.50 >= cta_time_sec:
-                eligible_events.append("progress_50")
-            if dur * 0.75 >= cta_time_sec:
-                eligible_events.append("progress_75")
-            if dur >= cta_time_sec:
-                eligible_events.append("progress_100")
-
-        # Conta APENAS pessoas únicas (distinct session_id) que atingiram o tempo da oferta
-        audience_reached = _count_unique_sessions(
-            base_query.filter(
-                (VideoAnalytics.watch_time_seconds >= cta_time_sec)
-                | (
-                    VideoAnalytics.event_type.in_(eligible_events)
-                    & (
-                        (VideoAnalytics.watch_time_seconds >= cta_time_sec)
-                        | (VideoAnalytics.watch_time_seconds == 0)
-                        | (VideoAnalytics.watch_time_seconds.is_(None))
-                    )
-                )
-            )
-        )
-        aud_base = unique_plays if unique_plays > 0 else plays
-        ret_pct = (
-            min(100.0, round((audience_reached / aud_base * 100.0), 2))
-            if aud_base > 0
-            else 0.0
+        audience_reached, ret_pct = count_audience_at_second(
+            base_query=base_query,
+            count_unique_sessions_fn=_count_unique_sessions,
+            target_sec=cta_time_sec,
+            duration=float(video.duration or 0.0),
+            aud_base=aud_base,
+            include_cta_events=True,
         )
 
         cta_metric = CtaMetric(
             cta_time_seconds=cta_time_sec,
-            cta_time_formatted=fmt,
+            cta_time_formatted=format_mm_ss(cta_time_sec),
             audience_reached=audience_reached,
             retention_percent=ret_pct,
         )
 
-    return VideoMetricsResponse(
+    vsl_parts_metrics = compute_vsl_parts_metrics(
+        video=video,
+        base_query=base_query,
+        count_unique_sessions_fn=_count_unique_sessions,
+        aud_base=aud_base,
+    )
+
+    metrics_payload = VideoMetricsResponse(
         video_id=video_id,
         period=period,
         start_date=start_date_iso,
@@ -755,4 +827,7 @@ def get_video_metrics(
         hourly_distribution=hourly_distribution,
         peak_hour=peak_hour,
         cta_metric=cta_metric,
+        vsl_parts_metrics=vsl_parts_metrics,
     )
+    metrics_cache.set(cache_key, metrics_payload)
+    return metrics_payload

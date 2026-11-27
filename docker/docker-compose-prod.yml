@@ -14,6 +14,11 @@ services:
       - network_swarm_public
     environment:
       - DATABASE_URL=${DATABASE_URL}
+      - DIRECT_DATABASE_URL=${DIRECT_DATABASE_URL:-}
+      - DB_POOL_SIZE=${DB_POOL_SIZE:-5}
+      - DB_MAX_OVERFLOW=${DB_MAX_OVERFLOW:-5}
+      - DB_POOL_RECYCLE=${DB_POOL_RECYCLE:-1800}
+      - DB_POOL_TIMEOUT=${DB_POOL_TIMEOUT:-15}
       - SUPER_ADMIN_EMAIL=${SUPER_ADMIN_EMAIL:-admin@vturb.com}
       - SUPER_ADMIN_PASSWORD=${SUPER_ADMIN_PASSWORD:-Admin123456!}
       - JWT_SECRET_KEY=${JWT_SECRET_KEY:-sua-chave-secreta-super-segura-vturb-jwt-2026}
@@ -27,6 +32,15 @@ services:
       - BREVO_SENDER_EMAIL=${BREVO_SENDER_EMAIL:-noreply@vturb.com}
       - BREVO_SENDER_NAME=${BREVO_SENDER_NAME:-Smart VSL}
       - VITE_API_BASE_URL=${VITE_API_BASE_URL:-https://${BACKEND_DOMAIN:-api.seudominio.com}}
+      - UVICORN_WORKERS=${UVICORN_WORKERS:-1}
+      - EMBED_CACHE_TTL_SECONDS=${EMBED_CACHE_TTL_SECONDS:-60}
+      - EMBED_CACHE_MAX_ITEMS=${EMBED_CACHE_MAX_ITEMS:-1000}
+      - REDIS_URL=${REDIS_URL:-}
+      - TELEMETRY_FLUSH_INTERVAL_SECONDS=${TELEMETRY_FLUSH_INTERVAL_SECONDS:-15}
+      - TELEMETRY_FLUSH_BATCH_SIZE=${TELEMETRY_FLUSH_BATCH_SIZE:-500}
+      - METRICS_CACHE_TTL_SECONDS=${METRICS_CACHE_TTL_SECONDS:-30}
+      - API_SECRET_KEY=${API_SECRET_KEY:-}
+      - RATE_LIMIT_ENABLED=${RATE_LIMIT_ENABLED:-true}
     volumes:
       - backend_uploads:/app/static/uploads
     healthcheck:
@@ -71,6 +85,11 @@ services:
       - network_swarm_public
     environment:
       - DATABASE_URL=${DATABASE_URL}
+      - DIRECT_DATABASE_URL=${DIRECT_DATABASE_URL:-}
+      - DB_POOL_SIZE=${DB_POOL_SIZE:-5}
+      - DB_MAX_OVERFLOW=${DB_MAX_OVERFLOW:-5}
+      - DB_POOL_RECYCLE=${DB_POOL_RECYCLE:-1800}
+      - DB_POOL_TIMEOUT=${DB_POOL_TIMEOUT:-15}
       - SUPER_ADMIN_EMAIL=${SUPER_ADMIN_EMAIL:-admin@vturb.com}
       - SUPER_ADMIN_PASSWORD=${SUPER_ADMIN_PASSWORD:-Admin123456!}
       - JWT_SECRET_KEY=${JWT_SECRET_KEY:-sua-chave-secreta-super-segura-vturb-jwt-2026}
@@ -84,6 +103,15 @@ services:
       - BREVO_SENDER_EMAIL=${BREVO_SENDER_EMAIL:-noreply@vturb.com}
       - BREVO_SENDER_NAME=${BREVO_SENDER_NAME:-Smart VSL}
       - VITE_API_BASE_URL=${VITE_API_BASE_URL:-https://${BACKEND_DOMAIN:-api.seudominio.com}}
+      - UVICORN_WORKERS=${UVICORN_WORKERS:-1}
+      - EMBED_CACHE_TTL_SECONDS=${EMBED_CACHE_TTL_SECONDS:-60}
+      - EMBED_CACHE_MAX_ITEMS=${EMBED_CACHE_MAX_ITEMS:-1000}
+      - REDIS_URL=${REDIS_URL:-}
+      - TELEMETRY_FLUSH_INTERVAL_SECONDS=${TELEMETRY_FLUSH_INTERVAL_SECONDS:-15}
+      - TELEMETRY_FLUSH_BATCH_SIZE=${TELEMETRY_FLUSH_BATCH_SIZE:-500}
+      - METRICS_CACHE_TTL_SECONDS=${METRICS_CACHE_TTL_SECONDS:-30}
+      - API_SECRET_KEY=${API_SECRET_KEY:-}
+      - RATE_LIMIT_ENABLED=${RATE_LIMIT_ENABLED:-true}
     deploy:
       mode: replicated
       replicas: 1
@@ -104,6 +132,58 @@ services:
         - traefik.http.services.vturb_frontend.loadbalancer.passhostheader=true
         - traefik.http.middlewares.sslheader.headers.customrequestheaders.X-Forwarded-Proto=https
         - traefik.http.routers.vturb_frontend.middlewares=sslheader@docker
+
+  # ============================================================================
+  # Worker Dedicado (Flush Redis -> PostgreSQL + Rotinas em Background)
+  # ============================================================================
+  worker:
+    image: ${BACKEND_IMAGE:-aryalvesfernandes/clone-vturb:backend-1.1.4}
+    build:
+      context: ..
+      dockerfile: docker/backend/Dockerfile.prod
+    command: ["python", "-m", "app.worker"]
+    hostname: "{{.Service.Name}}.{{.Task.Slot}}"
+    networks:
+      - network_swarm_public
+    environment:
+      - DATABASE_URL=${DATABASE_URL}
+      - DIRECT_DATABASE_URL=${DIRECT_DATABASE_URL:-}
+      - DB_POOL_SIZE=${DB_POOL_SIZE:-5}
+      - DB_MAX_OVERFLOW=${DB_MAX_OVERFLOW:-5}
+      - DB_POOL_RECYCLE=${DB_POOL_RECYCLE:-1800}
+      - DB_POOL_TIMEOUT=${DB_POOL_TIMEOUT:-15}
+      - SUPER_ADMIN_EMAIL=${SUPER_ADMIN_EMAIL:-admin@vturb.com}
+      - SUPER_ADMIN_PASSWORD=${SUPER_ADMIN_PASSWORD:-Admin123456!}
+      - JWT_SECRET_KEY=${JWT_SECRET_KEY:-sua-chave-secreta-super-segura-vturb-jwt-2026}
+      - JWT_ACCESS_TOKEN_EXPIRE_HOURS=${JWT_ACCESS_TOKEN_EXPIRE_HOURS:-24h}
+      - BACKBLAZE_KEY_ID=${BACKBLAZE_KEY_ID:-}
+      - BACKBLAZE_APPLICATION_KEY=${BACKBLAZE_APPLICATION_KEY:-}
+      - BACKBLAZE_BUCKET_NAME=${BACKBLAZE_BUCKET_NAME:-}
+      - BACKBLAZE_ENDPOINT_URL=${BACKBLAZE_ENDPOINT_URL:-}
+      - BACKBLAZE_CDN_URL=${BACKBLAZE_CDN_URL:-}
+      - BREVO_API_KEY=${BREVO_API_KEY:-}
+      - BREVO_SENDER_EMAIL=${BREVO_SENDER_EMAIL:-noreply@vturb.com}
+      - BREVO_SENDER_NAME=${BREVO_SENDER_NAME:-Smart VSL}
+      - VITE_API_BASE_URL=${VITE_API_BASE_URL:-https://${BACKEND_DOMAIN:-api.seudominio.com}}
+      - UVICORN_WORKERS=${UVICORN_WORKERS:-1}
+      - EMBED_CACHE_TTL_SECONDS=${EMBED_CACHE_TTL_SECONDS:-60}
+      - EMBED_CACHE_MAX_ITEMS=${EMBED_CACHE_MAX_ITEMS:-1000}
+      - REDIS_URL=${REDIS_URL:-}
+      - TELEMETRY_FLUSH_INTERVAL_SECONDS=${TELEMETRY_FLUSH_INTERVAL_SECONDS:-15}
+      - TELEMETRY_FLUSH_BATCH_SIZE=${TELEMETRY_FLUSH_BATCH_SIZE:-500}
+      - METRICS_CACHE_TTL_SECONDS=${METRICS_CACHE_TTL_SECONDS:-30}
+      - API_SECRET_KEY=${API_SECRET_KEY:-}
+      - RATE_LIMIT_ENABLED=${RATE_LIMIT_ENABLED:-true}
+    deploy:
+      mode: replicated
+      replicas: 1
+      placement:
+        constraints:
+          - node.role == manager
+      resources:
+        limits:
+          cpus: "0.5"
+          memory: 512M
 
 volumes:
   backend_uploads:

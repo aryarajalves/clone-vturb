@@ -60,6 +60,9 @@ export function useAutoplay({
 
                   const unlockAudio = () => {
                     if (videoRef.current) {
+                      if (smart.restart_on_unmute !== false) {
+                        videoRef.current.currentTime = 0
+                      }
                       videoRef.current.muted = false
                       videoRef.current.volume = 1.0
                       setIsMuted(false)
@@ -90,7 +93,7 @@ export function useAutoplay({
                     window.addEventListener(evt, unlockAudio, { once: true, passive: true })
                     document.addEventListener(evt, unlockAudio, { once: true, passive: true })
                   })
-                  window.addEventListener('message', handleParentMsg, { once: true })
+                  window.addEventListener('message', handleParentMsg)
                 }
               })
             } else {

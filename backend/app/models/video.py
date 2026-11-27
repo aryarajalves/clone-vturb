@@ -1,6 +1,6 @@
 import uuid
 from datetime import datetime, timezone
-from sqlalchemy import Column, String, Float, Integer, DateTime, ForeignKey, JSON
+from sqlalchemy import Column, String, Float, Integer, DateTime, ForeignKey, JSON, Index
 from sqlalchemy.orm import relationship
 from app.core.database import Base
 
@@ -40,12 +40,16 @@ class Video(Base):
 
 class VideoAnalytics(Base):
     __tablename__ = "video_analytics"
+    __table_args__ = (
+        Index("ix_video_analytics_video_event_created", "video_id", "event_type", "created_at"),
+        Index("ix_video_analytics_video_session_event_created", "video_id", "session_id", "event_type", "created_at"),
+    )
 
     id = Column(Integer, primary_key=True, autoincrement=True)
     video_id = Column(String(36), ForeignKey("videos.id", ondelete="CASCADE"), nullable=False, index=True)
     event_type = Column(String(50), nullable=False, index=True) # impression, play, progress_25, progress_50, progress_75, progress_100, click
     watch_time_seconds = Column(Float, default=0.0)
-    session_id = Column(String(100), nullable=True)
+    session_id = Column(String(100), nullable=True, index=True)
     referer = Column(String(512), nullable=True)
     created_at = Column(DateTime(timezone=True), default=get_utc_now, index=True)
 
@@ -54,6 +58,13 @@ class VideoAnalytics(Base):
 
 class VideoLead(Base):
     __tablename__ = "video_leads"
+    __table_args__ = (
+        Index("ix_video_leads_video_lead_id", "video_id", "lead_id"),
+        Index("ix_video_leads_video_phone", "video_id", "phone"),
+        Index("ix_video_leads_video_session", "video_id", "session_id"),
+        Index("ix_video_leads_video_last_seen", "video_id", "last_seen_at"),
+        Index("ix_video_leads_video_first_play", "video_id", "first_play_at"),
+    )
 
     id = Column(Integer, primary_key=True, autoincrement=True)
     video_id = Column(String(36), ForeignKey("videos.id", ondelete="CASCADE"), nullable=False, index=True)

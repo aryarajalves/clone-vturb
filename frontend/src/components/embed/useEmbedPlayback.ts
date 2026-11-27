@@ -1,6 +1,6 @@
 import { useState, useRef, useEffect } from 'react'
 import type { Video } from '../../types/video'
-import { sendTelemetryEvent, trackLeadPlay } from '../../services/api'
+import { sendTelemetryEvent } from '../../services/api'
 import { useAutoplay } from '../../hooks/useAutoplay'
 import { useVideoTelemetry } from '../../hooks/useVideoTelemetry'
 import { isElementCurrentlyVisible } from './embedPlayerHelpers'
@@ -41,7 +41,6 @@ export function useEmbedPlayback({
 
   const controlsTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const [leadData, setLeadData] = useState<{ name?: string; phone?: string; lead_id?: string }>({})
-  const leadPlaySentRef = useRef(false)
 
   // Captura dados do lead a partir de parâmetros de URL ou postMessage (VTURB_IDENTIFY)
   useEffect(() => {
@@ -68,21 +67,6 @@ export function useEmbedPlayback({
       return () => window.removeEventListener('message', handleIdentify)
     }
   }, [])
-
-  const triggerLeadPlay = () => {
-    if (leadPlaySentRef.current) return
-    if (leadData.name || leadData.phone || leadData.lead_id) {
-      leadPlaySentRef.current = true
-      trackLeadPlay({
-        event: 'vsl_play',
-        video_id: videoId,
-        name: leadData.name,
-        phone: leadData.phone,
-        lead_id: leadData.lead_id,
-        session_id: visitorId,
-      })
-    }
-  }
 
   const { trackImpression, handleTimeUpdateProgress, handleEndedTelemetry } = useVideoTelemetry({
     video,
@@ -192,21 +176,23 @@ export function useEmbedPlayback({
       videoRef.current.play().catch(() => {})
       setIsPlaying(true)
       sendTelemetryEvent(videoId, { event_type: 'play', session_id: visitorId, ...leadData })
-      triggerLeadPlay()
     }
   }
 
   const handleSmartAutoplayUnmute = () => {
     if (!videoRef.current) return
     const smart = video?.player_settings?.smart_autoplay
+    if (smart?.restart_on_unmute !== false) {
+      videoRef.current.currentTime = 0
+      setCurrentTime(0)
+    }
     videoRef.current.muted = false
+    videoRef.current.volume = 1.0
     setIsMuted(false)
-    if (smart?.restart_on_unmute) videoRef.current.currentTime = 0
     videoRef.current.play().catch(() => {})
     setIsPlaying(true)
     setIsSmartAutoplaying(false)
     sendTelemetryEvent(videoId, { event_type: 'play', session_id: visitorId, ...leadData })
-    triggerLeadPlay()
   }
 
   const handleTogglePlay = () => {
@@ -214,7 +200,6 @@ export function useEmbedPlayback({
     if (videoRef.current.paused) {
       videoRef.current.play().then(() => setIsPlaying(true)).catch(() => {})
       sendTelemetryEvent(videoId, { event_type: 'play', session_id: visitorId, ...leadData })
-      triggerLeadPlay()
     } else {
       videoRef.current.pause()
       setIsPlaying(false)
@@ -284,12 +269,17 @@ export function useEmbedPlayback({
 
   const handleDirectUnmute = () => {
     if (videoRef.current) {
+      const smart = video?.player_settings?.smart_autoplay
+      if (smart?.restart_on_unmute !== false) {
+        videoRef.current.currentTime = 0
+        setCurrentTime(0)
+      }
       videoRef.current.muted = false
       videoRef.current.volume = 1.0
       setIsMuted(false)
       setShowDirectUnmuteBanner(false)
       videoRef.current.play().catch(() => {})
-      sendTelemetryEvent(videoId, { event_type: 'play', session_id: visitorId })
+      sendTelemetryEvent(videoId, { event_type: 'play', session_id: visitorId, ...leadData })
     }
   }
 
