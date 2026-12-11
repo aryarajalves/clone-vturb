@@ -1,7 +1,9 @@
 import React, { useState } from 'react'
-import { Play, Mail, Lock, Eye, EyeOff, LogIn, ShieldCheck, Zap, BarChart3, Flame } from 'lucide-react'
+import { Play, Mail, Lock, Eye, EyeOff, LogIn, ShieldCheck, Zap, BarChart3 } from 'lucide-react'
 import { loginApi } from '../../services/api'
 import type { User } from '../../types/auth'
+import { useWhiteLabel } from '../../contexts/WhiteLabelContext'
+import { resolveWhiteLabelAssetUrl } from '../../services/whiteLabelApi'
 
 interface LoginViewProps {
   onLoginSuccess: (user: User) => void
@@ -13,6 +15,10 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
   const [showPassword, setShowPassword] = useState(false)
   const [isLoading, setIsLoading] = useState(false)
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
+  const { settings: whiteLabel } = useWhiteLabel()
+  const brandName = whiteLabel.brand_name || 'Smart VSL'
+  const customLogoUrl = resolveWhiteLabelAssetUrl(whiteLabel.logo_icon_url)
+  const loginHeroUrl = resolveWhiteLabelAssetUrl(whiteLabel.login_image_url, '/login-hero-3d.jpg') || '/login-hero-3d.jpg'
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -71,22 +77,41 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
       >
         {/* Logo */}
         <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', marginBottom: '2.5rem' }}>
-          <div
-            style={{
-              width: '40px',
-              height: '40px',
-              borderRadius: '10px',
-              background: 'linear-gradient(135deg, #ef4444, #dc2626)',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              boxShadow: '0 4px 12px rgba(239, 68, 68, 0.35)',
-            }}
+          {customLogoUrl ? (
+            <img
+              src={customLogoUrl}
+              alt={brandName}
+              data-testid="login-custom-logo"
+              style={{
+                width: '40px',
+                height: '40px',
+                borderRadius: '10px',
+                objectFit: 'cover',
+                boxShadow: '0 4px 12px rgba(15, 23, 42, 0.14)',
+              }}
+            />
+          ) : (
+            <div
+              data-testid="login-default-logo"
+              style={{
+                width: '40px',
+                height: '40px',
+                borderRadius: '10px',
+                background: 'linear-gradient(135deg, #ef4444, #dc2626)',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                boxShadow: '0 4px 12px rgba(239, 68, 68, 0.35)',
+              }}
+            >
+              <Play size={20} color="#ffffff" fill="#ffffff" style={{ marginLeft: '2px' }} />
+            </div>
+          )}
+          <span
+            data-testid="login-brand-name"
+            style={{ fontSize: '1.5rem', fontWeight: 800, color: '#0f172a', letterSpacing: '-0.5px' }}
           >
-            <Play size={20} color="#ffffff" fill="#ffffff" style={{ marginLeft: '2px' }} />
-          </div>
-          <span style={{ fontSize: '1.5rem', fontWeight: 800, color: '#0f172a', letterSpacing: '-0.5px' }}>
-            Smart VSL
+            {brandName}
           </span>
         </div>
 
@@ -258,199 +283,103 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
         style={{
           flex: '1.4',
           position: 'relative',
-          background: 'linear-gradient(135deg, #090d16 0%, #0f172a 40%, #1e1b4b 100%)',
+          background: 'linear-gradient(145deg, #f8fafc 0%, #eef2f7 55%, #e8eef5 100%)',
+          borderLeft: '1px solid #e2e8f0',
           display: 'flex',
           flexDirection: 'column',
           alignItems: 'center',
-          justifyContent: 'center',
-          padding: '4rem',
+          justifyContent: 'flex-end',
+          padding: '2.5rem',
           overflow: 'hidden',
         }}
       >
-        {/* Glows decorativos de fundo */}
-        <div
+        {/* Arte 3D Editorial Clara ou Imagem White Label customizada */}
+        <img
+          src={loginHeroUrl}
+          alt={`${brandName} — Player de VSL com alta retenção e conversão`}
+          data-testid="login-hero-artwork"
           style={{
             position: 'absolute',
-            width: '450px',
-            height: '450px',
-            borderRadius: '50%',
-            background: 'radial-gradient(circle, rgba(239, 68, 68, 0.25) 0%, rgba(239, 68, 68, 0) 70%)',
-            top: '-50px',
-            right: '-50px',
+            inset: 0,
+            width: '100%',
+            height: '100%',
+            objectFit: 'cover',
+            objectPosition: 'center',
             pointerEvents: 'none',
+            userSelect: 'none',
           }}
         />
+
+        {/* Gradiente sutil na base para leitura dos badges */}
         <div
           style={{
             position: 'absolute',
-            width: '400px',
-            height: '400px',
-            borderRadius: '50%',
-            background: 'radial-gradient(circle, rgba(99, 102, 241, 0.25) 0%, rgba(99, 102, 241, 0) 70%)',
-            bottom: '-50px',
-            left: '50px',
+            inset: 0,
+            background:
+              'linear-gradient(180deg, rgba(248, 250, 252, 0) 62%, rgba(241, 245, 249, 0.88) 100%)',
             pointerEvents: 'none',
           }}
         />
 
-        {/* Card Ilustrativo de Alta Conversão */}
+        {/* Barra discreta em vidro fosco com recursos-chave */}
         <div
           style={{
-            width: '100%',
-            maxWidth: '560px',
-            backgroundColor: 'rgba(15, 23, 42, 0.85)',
-            border: '1px solid rgba(255, 255, 255, 0.12)',
-            borderRadius: '16px',
-            backdropFilter: 'blur(16px)',
-            boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.6)',
-            padding: '2rem',
             position: 'relative',
             zIndex: 5,
+            display: 'flex',
+            flexWrap: 'wrap',
+            alignItems: 'center',
+            justifyContent: 'center',
+            gap: '0.65rem',
+            padding: '0.75rem 1.25rem',
+            borderRadius: '999px',
+            backgroundColor: 'rgba(255, 255, 255, 0.78)',
+            backdropFilter: 'blur(12px)',
+            border: '1px solid rgba(226, 232, 240, 0.95)',
+            boxShadow: '0 10px 30px rgba(15, 23, 42, 0.08)',
           }}
         >
-          {/* Header do Card */}
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '1.5rem' }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-              <span style={{ width: '10px', height: '10px', borderRadius: '50%', backgroundColor: '#ef4444' }} />
-              <span style={{ width: '10px', height: '10px', borderRadius: '50%', backgroundColor: '#f59e0b' }} />
-              <span style={{ width: '10px', height: '10px', borderRadius: '50%', backgroundColor: '#10b981' }} />
-            </div>
-            <div
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: '0.4rem',
-                backgroundColor: 'rgba(239, 68, 68, 0.15)',
-                border: '1px solid rgba(239, 68, 68, 0.3)',
-                borderRadius: '999px',
-                padding: '0.3rem 0.8rem',
-                fontSize: '0.75rem',
-                fontWeight: 600,
-                color: '#f87171',
-              }}
-            >
-              <Flame size={13} />
-              <span>Alta Conversão</span>
-            </div>
-          </div>
-
-          {/* Visualização de Player Moderno */}
-          <div
+          <span
             style={{
-              width: '100%',
-              aspectRatio: '16/9',
-              borderRadius: '12px',
-              background: 'linear-gradient(135deg, #1e293b 0%, #0f172a 100%)',
-              border: '1px solid rgba(255, 255, 255, 0.08)',
-              display: 'flex',
-              flexDirection: 'column',
+              display: 'inline-flex',
               alignItems: 'center',
-              justifyContent: 'center',
-              position: 'relative',
-              marginBottom: '1.5rem',
-              overflow: 'hidden',
+              gap: '0.35rem',
+              fontSize: '0.8rem',
+              fontWeight: 600,
+              color: '#0f172a',
             }}
           >
-            {/* Fake Video Player Preview */}
-            <div
-              style={{
-                width: '64px',
-                height: '64px',
-                borderRadius: '50%',
-                background: 'linear-gradient(135deg, #ef4444, #dc2626)',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                boxShadow: '0 8px 24px rgba(239, 68, 68, 0.5)',
-                cursor: 'pointer',
-              }}
-            >
-              <Play size={28} color="#ffffff" fill="#ffffff" style={{ marginLeft: '4px' }} />
-            </div>
-
-            {/* Smart Autoplay Banner Fake */}
-            <div
-              style={{
-                position: 'absolute',
-                top: '12px',
-                left: '12px',
-                backgroundColor: 'rgba(0, 0, 0, 0.75)',
-                backdropFilter: 'blur(8px)',
-                border: '1px solid rgba(255, 255, 255, 0.15)',
-                borderRadius: '6px',
-                padding: '0.35rem 0.65rem',
-                display: 'flex',
-                alignItems: 'center',
-                gap: '0.4rem',
-                fontSize: '0.725rem',
-                color: '#f8fafc',
-              }}
-            >
-              <Zap size={13} color="#f59e0b" />
-              <span>Smart Autoplay Ativo</span>
-            </div>
-
-            {/* Floating Player indicator */}
-            <div
-              style={{
-                position: 'absolute',
-                bottom: '12px',
-                right: '12px',
-                backgroundColor: 'rgba(0, 0, 0, 0.75)',
-                borderRadius: '6px',
-                padding: '0.25rem 0.5rem',
-                fontSize: '0.65rem',
-                color: '#94a3b8',
-              }}
-            >
-              Resolução Full HD • 60 FPS
-            </div>
-          </div>
-
-          {/* 3 Recursos em Destaque */}
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '1rem' }}>
-            <div
-              style={{
-                padding: '0.85rem',
-                borderRadius: '8px',
-                backgroundColor: 'rgba(255, 255, 255, 0.03)',
-                border: '1px solid rgba(255, 255, 255, 0.06)',
-                textAlign: 'center',
-              }}
-            >
-              <Zap size={18} color="#ef4444" style={{ margin: '0 auto 0.4rem' }} />
-              <div style={{ fontSize: '0.8rem', fontWeight: 600, color: '#f8fafc' }}>Turbo Autoplay</div>
-              <div style={{ fontSize: '0.7rem', color: '#94a3b8' }}>Engajamento Instantâneo</div>
-            </div>
-
-            <div
-              style={{
-                padding: '0.85rem',
-                borderRadius: '8px',
-                backgroundColor: 'rgba(255, 255, 255, 0.03)',
-                border: '1px solid rgba(255, 255, 255, 0.06)',
-                textAlign: 'center',
-              }}
-            >
-              <BarChart3 size={18} color="#3b82f6" style={{ margin: '0 auto 0.4rem' }} />
-              <div style={{ fontSize: '0.8rem', fontWeight: 600, color: '#f8fafc' }}>Retenção Real</div>
-              <div style={{ fontSize: '0.7rem', color: '#94a3b8' }}>Gráficos por Segundo</div>
-            </div>
-
-            <div
-              style={{
-                padding: '0.85rem',
-                borderRadius: '8px',
-                backgroundColor: 'rgba(255, 255, 255, 0.03)',
-                border: '1px solid rgba(255, 255, 255, 0.06)',
-                textAlign: 'center',
-              }}
-            >
-              <ShieldCheck size={18} color="#10b981" style={{ margin: '0 auto 0.4rem' }} />
-              <div style={{ fontSize: '0.8rem', fontWeight: 600, color: '#f8fafc' }}>Segurança Total</div>
-              <div style={{ fontSize: '0.7rem', color: '#94a3b8' }}>Tokens e Anti-Scrape</div>
-            </div>
-          </div>
+            <Zap size={15} color="#ef4444" />
+            Smart Autoplay
+          </span>
+          <span style={{ color: '#cbd5e1' }}>•</span>
+          <span
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '0.35rem',
+              fontSize: '0.8rem',
+              fontWeight: 600,
+              color: '#0f172a',
+            }}
+          >
+            <BarChart3 size={15} color="#0284c7" />
+            Retenção Real
+          </span>
+          <span style={{ color: '#cbd5e1' }}>•</span>
+          <span
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '0.35rem',
+              fontSize: '0.8rem',
+              fontWeight: 600,
+              color: '#0f172a',
+            }}
+          >
+            <ShieldCheck size={15} color="#10b981" />
+            Anti-Download
+          </span>
         </div>
       </div>
     </div>

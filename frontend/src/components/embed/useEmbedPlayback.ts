@@ -115,12 +115,18 @@ export function useEmbedPlayback({
     }
   }, [video, containerRef])
 
-  // Aplica velocidade Turbo configurada no vídeo se turbo_enabled for true
+  const getConfiguredTurboRate = (): number => {
+    const isTurbo = Boolean(video?.player_settings?.turbo_enabled)
+    const rate = Number(video?.player_settings?.playback_rate) || 1.0
+    return isTurbo ? rate : 1.0
+  }
+
+  // Aplica velocidade Turbo configurada no vídeo se turbo_enabled for true e sincroniza estado do controle
   useEffect(() => {
+    const targetRate = getConfiguredTurboRate()
+    setCurrentSpeed(targetRate)
     if (videoRef.current) {
-      const isTurbo = Boolean(video?.player_settings?.turbo_enabled)
-      const rate = Number(video?.player_settings?.playback_rate) || 1.0
-      videoRef.current.playbackRate = isTurbo ? rate : 1.0
+      videoRef.current.playbackRate = targetRate
     }
   }, [video, videoRef])
 
@@ -172,9 +178,7 @@ export function useEmbedPlayback({
 
   const handlePlay = () => {
     if (videoRef.current) {
-      if (video?.player_settings?.playback_rate) {
-        videoRef.current.playbackRate = Number(video.player_settings.playback_rate) || 1.0
-      }
+      videoRef.current.playbackRate = currentSpeed
       videoRef.current.play().catch(() => {})
       setIsPlaying(true)
       sendTelemetryEvent(videoId, { event_type: 'play', session_id: visitorId, ...leadData })
@@ -190,6 +194,7 @@ export function useEmbedPlayback({
     }
     videoRef.current.muted = false
     videoRef.current.volume = 1.0
+    videoRef.current.playbackRate = currentSpeed
     setIsMuted(false)
     videoRef.current.play().catch(() => {})
     setIsPlaying(true)
@@ -278,6 +283,7 @@ export function useEmbedPlayback({
       }
       videoRef.current.muted = false
       videoRef.current.volume = 1.0
+      videoRef.current.playbackRate = currentSpeed
       setIsMuted(false)
       setShowDirectUnmuteBanner(false)
       videoRef.current.play().catch(() => {})

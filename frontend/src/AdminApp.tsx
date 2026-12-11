@@ -24,7 +24,7 @@ const LoginView = lazy(() => import('./components/auth/LoginView').then((m) => (
 const UserManagementView = lazy(() => import('./components/users/UserManagementView').then((m) => ({ default: m.UserManagementView })))
 const AcceptInviteView = lazy(() => import('./components/auth/AcceptInviteView').then((m) => ({ default: m.AcceptInviteView })))
 const ResetPasswordView = lazy(() => import('./components/auth/ResetPasswordView').then((m) => ({ default: m.ResetPasswordView })))
-const BackupManagementView = lazy(() => import('./components/backup/BackupManagementView').then((m) => ({ default: m.BackupManagementView })))
+const ServerAndLogsView = lazy(() => import('./components/server/ServerAndLogsView').then((m) => ({ default: m.ServerAndLogsView })))
 const VideoPreviewTestPage = lazy(() => import('./components/preview/VideoPreviewTestPage').then((m) => ({ default: m.VideoPreviewTestPage })))
 const SettingsView = lazy(() => import('./components/settings').then((m) => ({ default: m.SettingsView })))
 const DocumentationView = lazy(() => import('./components/docs').then((m) => ({ default: m.DocumentationView })))
@@ -196,10 +196,10 @@ function AdminApp() {
     const isSuper = Boolean(currentUser.is_super_admin || currentUser.role === 'super_admin')
     const isAdmin = isSuper || currentUser.role === 'admin'
 
-    if ((currentTab === 'backups' || currentTab === 'settings') && !isSuper) {
+    if (currentTab === 'backups' && !isSuper) {
       setCurrentTab('videos')
       localStorage.setItem('vturb_current_tab', 'videos')
-    } else if (currentTab === 'users' && !isAdmin) {
+    } else if ((currentTab === 'users' || currentTab === 'settings') && !isAdmin) {
       setCurrentTab('videos')
       localStorage.setItem('vturb_current_tab', 'videos')
     }
@@ -353,10 +353,10 @@ function AdminApp() {
             currentTab={currentTab}
             user={currentUser}
             onSelectTab={(tab) => {
-              if ((tab === 'backups' || tab === 'settings') && !currentUser?.is_super_admin) {
+              if (tab === 'backups' && !currentUser?.is_super_admin) {
                 return
               }
-              if (tab === 'users' && !currentUser?.is_super_admin && currentUser?.role !== 'admin') {
+              if ((tab === 'users' || tab === 'settings') && !currentUser?.is_super_admin && currentUser?.role !== 'admin') {
                 return
               }
               setCurrentTab(tab)
@@ -399,9 +399,24 @@ function AdminApp() {
           ) : currentTab === 'users' && (currentUser?.is_super_admin || currentUser?.role === 'admin') ? (
             <UserManagementView currentUser={currentUser} showToast={showToast} />
           ) : currentTab === 'backups' && currentUser?.is_super_admin ? (
-            <BackupManagementView showToast={showToast} />
-          ) : currentTab === 'settings' && currentUser?.is_super_admin ? (
-            <SettingsView showToast={showToast} />
+            <ServerAndLogsView
+              showToast={showToast}
+              onOpenVideo={(videoId, videoTitle) => {
+                const found =
+                  (videoId ? videos.find((v) => v.id === videoId) : undefined) ||
+                  (videoTitle ? videos.find((v) => v.title === videoTitle) : undefined)
+                if (!found) {
+                  showToast('Vídeo não encontrado na listagem atual (pode ter sido excluído).')
+                  return
+                }
+                setIsCreatingVideo(false)
+                setSelectedVideo(found)
+                setCurrentTab('videos')
+                localStorage.setItem('vturb_current_tab', 'videos')
+              }}
+            />
+          ) : currentTab === 'settings' && (currentUser?.is_super_admin || currentUser?.role === 'admin') ? (
+            <SettingsView showToast={showToast} user={currentUser} />
           ) : (
             <main style={{ flex: 1, padding: '2rem 3rem', width: '100%', minWidth: 0, boxSizing: 'border-box', height: '100%', overflowY: 'auto' }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.5rem' }}>

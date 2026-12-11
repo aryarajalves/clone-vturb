@@ -1,5 +1,6 @@
 import { lazy, Suspense } from 'react'
 import { EmbedPlayer } from './components/EmbedPlayer'
+import { WhiteLabelProvider } from './contexts/WhiteLabelContext'
 
 // Carregamento sob demanda do shell administrativo para manter /embed/:id ultra leve no 4G
 const AdminApp = lazy(() => import('./AdminApp'))
@@ -42,9 +43,11 @@ function App() {
   }
 
   return (
-    <Suspense fallback={adminFallback}>
-      <AdminApp />
-    </Suspense>
+    <WhiteLabelProvider>
+      <Suspense fallback={adminFallback}>
+        <AdminApp />
+      </Suspense>
+    </WhiteLabelProvider>
   )
 }
 

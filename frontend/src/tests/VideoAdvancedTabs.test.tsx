@@ -4,6 +4,7 @@ import { VideoFloatingPlayerTab } from '../components/video-detail/VideoFloating
 import { VideoPitchDelayTab } from '../components/video-detail/VideoPitchDelayTab'
 import { VideoPixelsTab } from '../components/video-detail/VideoPixelsTab'
 import { VideoSecurityTab } from '../components/video-detail/VideoSecurityTab'
+import { CtaSettingsSection } from '../components/video-detail/settings/CtaSettingsSection'
 import { mockAdvancedVideo, mockSaveVideoFetch } from './fixtures/videoAdvancedTabsFixtures'
 
 describe('Mecânicas Avançadas do Vídeo - Configurações e Player', () => {
@@ -190,5 +191,71 @@ describe('Mecânicas Avançadas do Vídeo - Configurações e Player', () => {
         expect.stringContaining('Proteção de domínio')
       )
     })
+  })
+
+  it('VideoPitchDelayTab: usa slider de 0 até a duração do vídeo com labels de mínimo e máximo', () => {
+    const videoWithDuration = {
+      ...mockAdvancedVideo,
+      duration: 125.8,
+      player_settings: {
+        ...mockAdvancedVideo.player_settings,
+        pitch_delay: {
+          enabled: true,
+          time: 30,
+          target_css_selector: '.delay-pitch',
+          auto_scroll: true,
+          scroll_offset: 50,
+          persistence: true,
+        },
+      },
+    }
+
+    render(
+      <VideoPitchDelayTab
+        video={videoWithDuration}
+        onSave={vi.fn()}
+        showToast={vi.fn()}
+      />
+    )
+
+    const slider = screen.getByTestId('pitch-delay-time-input') as HTMLInputElement
+    expect(slider.type).toBe('range')
+    expect(slider.min).toBe('0')
+    expect(slider.max).toBe('125')
+    expect(screen.getByTestId('pitch-delay-min-label')).toHaveTextContent('Mín: 00:00 (0s)')
+    expect(screen.getByTestId('pitch-delay-max-label')).toHaveTextContent('Máx: 02:05 (125s)')
+
+    fireEvent.change(slider, { target: { value: '90' } })
+    expect(screen.getByTestId('pitch-delay-time-display')).toHaveTextContent('01:30 (90s)')
+  })
+
+  it('CtaSettingsSection: usa slider de 0 até a duração do vídeo e chama setCtaTime ao deslizar', () => {
+    const setCtaTimeMock = vi.fn()
+
+    render(
+      <CtaSettingsSection
+        ctaEnabled={true}
+        setCtaEnabled={vi.fn()}
+        ctaTime={15}
+        setCtaTime={setCtaTimeMock}
+        ctaText="Comprar Agora"
+        setCtaText={vi.fn()}
+        ctaLink="https://checkout.com"
+        setCtaLink={vi.fn()}
+        primaryColor="#10b981"
+        videoDuration={95}
+      />
+    )
+
+    const slider = screen.getByTestId('settings-cta-time-input') as HTMLInputElement
+    expect(slider.type).toBe('range')
+    expect(slider.min).toBe('0')
+    expect(slider.max).toBe('95')
+    expect(screen.getByTestId('settings-cta-min-label')).toHaveTextContent('Mín: 00:00 (0s)')
+    expect(screen.getByTestId('settings-cta-max-label')).toHaveTextContent('Máx: 01:35 (95s)')
+    expect(screen.getByTestId('settings-cta-time-display')).toHaveTextContent('00:15 (15s)')
+
+    fireEvent.change(slider, { target: { value: '45' } })
+    expect(setCtaTimeMock).toHaveBeenCalledWith(45)
   })
 })

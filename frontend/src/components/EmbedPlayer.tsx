@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react'
 import type { Video } from '../types/video'
 import { fetchVideo, getMediaUrl } from '../services/api'
+import { getMediaErrorDescription, reportPlayerClientError } from '../services/playerErrorReporter'
 import { SmartAutoplayOverlay } from './SmartAutoplayOverlay'
 import { BigPlayOverlay } from './BigPlayOverlay'
 import { DirectUnmuteBanner } from './DirectUnmuteBanner'
@@ -33,6 +34,8 @@ export const EmbedPlayer: React.FC<EmbedPlayerProps> = ({ videoId }) => {
 
   const containerRef = useRef<HTMLDivElement | null>(null)
   const videoRef = useRef<HTMLVideoElement | null>(null)
+  const reportedDomainBlockRef = useRef(false)
+  const reportedMediaErrorRef = useRef<number | null>(null)
 
   const domainBlocked = useDomainProtection(video)
   const { effectiveRatio, configuredWidth, isTransparent, isInsideIframe } = parseEmbedDimensions(video)
@@ -124,6 +127,16 @@ export const EmbedPlayer: React.FC<EmbedPlayerProps> = ({ videoId }) => {
     }
   }, [video, isPlayerVisible, domainBlocked])
 
+  useEffect(() => {
+    if (domainBlocked && video && !reportedDomainBlockRef.current) {
+      reportedDomainBlockRef.current = true
+      reportPlayerClientError({
+        video_id: videoId,
+        error_type: 'domain_blocked',
+      })
+    }
+  }, [domainBlocked, video, videoId])
+
   if (loading) return <EmbedLoadingState />
   if (error || !video) return <EmbedErrorState error={error} />
   if (!video.video_url) return <EmbedErrorState error="Este vídeo ainda está sendo enviado. Atualize em instantes." />
@@ -177,8 +190,11 @@ export const EmbedPlayer: React.FC<EmbedPlayerProps> = ({ videoId }) => {
         controlsList={antiDownloadActive ? 'nodownload' : undefined}
         preload={getVideoPreloadStrategy(video)}
         onLoadedData={() => {
-          if (videoRef.current && videoRef.current.readyState >= 2) {
-            requestAnimationFrame(() => setIsVideoReady(true))
+          if (videoRef.current) {
+            videoRef.current.playbackRate = currentSpeed
+            if (videoRef.current.readyState >= 2) {
+              requestAnimationFrame(() => setIsVideoReady(true))
+            }
           }
         }}
         onCanPlay={() => {
@@ -191,6 +207,19 @@ export const EmbedPlayer: React.FC<EmbedPlayerProps> = ({ videoId }) => {
         }}
         onTimeUpdate={handleTimeUpdate}
         onEnded={handleEnded}
+        onError={(e) => {
+          const mediaErr = e.currentTarget.error
+          const code = mediaErr?.code ?? 0
+          if (reportedMediaErrorRef.current !== code) {
+            reportedMediaErrorRef.current = code
+            reportPlayerClientError({
+              video_id: videoId,
+              error_type: 'media_error',
+              media_code: code,
+              detail: getMediaErrorDescription(code),
+            })
+          }
+        }}
         onPlay={() => setIsPlaying(true)}
         onPause={() => setIsPlaying(false)}
         onClick={handleTogglePlay}

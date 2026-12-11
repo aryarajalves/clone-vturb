@@ -422,7 +422,7 @@ def process_lead_play(db: Session, payload: VideoLeadPlayPayload) -> VideoLead:
 @router.post("/lead-event", status_code=status.HTTP_201_CREATED)
 @router.post("/lead-play", status_code=status.HTTP_201_CREATED)
 @router.post("/{video_id}/lead-play", status_code=status.HTTP_201_CREATED)
-@limiter.limit("30/minute")
+@limiter.limit("1000/minute")
 def record_lead_play(
     request: Request,
     payload: VideoLeadPlayPayload,

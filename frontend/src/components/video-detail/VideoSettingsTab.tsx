@@ -205,6 +205,7 @@ export const VideoSettingsTab: React.FC<VideoSettingsTabProps> = ({ video, onSav
           ctaLink={ctaLink}
           setCtaLink={setCtaLink}
           primaryColor={primaryColor}
+          videoDuration={video.duration}
         />
       </div>
 

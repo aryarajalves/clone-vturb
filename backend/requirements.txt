@@ -34,3 +34,5 @@ redis>=5.0.0
 slowapi>=0.1.9
 # SDK oficial do Model Context Protocol (servidor MCP em /mcp via Streamable HTTP para agentes de IA)
 mcp>=2.3.0,<3
+# Coleta de métricas reais de hardware do servidor (RAM, CPU, vCPUs e consumo do processo)
+psutil>=6.0.0

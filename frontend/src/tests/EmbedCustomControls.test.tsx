@@ -256,4 +256,72 @@ describe('EmbedPlayer Custom Controls and Visual Options', () => {
     // Popup de volume deve ser posicionado de forma absoluta acima do ícone
     expect(volumeSliderWrapper).toHaveStyle({ position: 'absolute' })
   })
+
+  it('sincroniza velocidade Turbo (1.50x) no controle e no elemento video quando turbo_enabled é true', async () => {
+    const turboVideo = {
+      ...baseMockVideo,
+      player_settings: {
+        ...baseMockVideo.player_settings,
+        turbo_enabled: true,
+        playback_rate: 1.5,
+      },
+    }
+
+    global.fetch = vi.fn().mockImplementation((url: string) => {
+      if (url.includes('/videos/')) {
+        return Promise.resolve({
+          ok: true,
+          json: () => Promise.resolve(turboVideo),
+        })
+      }
+      return Promise.resolve({
+        ok: true,
+        json: () => Promise.resolve({ status: 'ok' }),
+      })
+    })
+
+    const { container } = render(<EmbedPlayer videoId={turboVideo.id} />)
+
+    await waitFor(() => {
+      expect(screen.getByTestId('embed-control-speed')).toHaveTextContent('1.50x')
+    })
+
+    const videoEl = container.querySelector('video') as HTMLVideoElement
+    fireEvent.loadedData(videoEl)
+    expect(videoEl.playbackRate).toBe(1.5)
+  })
+
+  it('mantém velocidade 1.00x quando turbo_enabled é false mesmo com playback_rate salvo', async () => {
+    const nonTurboVideo = {
+      ...baseMockVideo,
+      player_settings: {
+        ...baseMockVideo.player_settings,
+        turbo_enabled: false,
+        playback_rate: 1.5,
+      },
+    }
+
+    global.fetch = vi.fn().mockImplementation((url: string) => {
+      if (url.includes('/videos/')) {
+        return Promise.resolve({
+          ok: true,
+          json: () => Promise.resolve(nonTurboVideo),
+        })
+      }
+      return Promise.resolve({
+        ok: true,
+        json: () => Promise.resolve({ status: 'ok' }),
+      })
+    })
+
+    const { container } = render(<EmbedPlayer videoId={nonTurboVideo.id} />)
+
+    await waitFor(() => {
+      expect(screen.getByTestId('embed-control-speed')).toHaveTextContent('1.00x')
+    })
+
+    const videoEl = container.querySelector('video') as HTMLVideoElement
+    fireEvent.loadedData(videoEl)
+    expect(videoEl.playbackRate).toBe(1.0)
+  })
 })

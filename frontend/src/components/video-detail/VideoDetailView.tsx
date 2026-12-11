@@ -62,6 +62,7 @@ export const VideoDetailView: React.FC<VideoDetailViewProps> = ({
           <button
             type="button"
             data-testid="back-to-videos-btn"
+            data-audit-ignore="true"
             onClick={onBack}
             style={{
               display: 'inline-flex',

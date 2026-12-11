@@ -54,8 +54,12 @@ describe('Sidebar - botão Configuração', () => {
     expect(onSelect).toHaveBeenCalledWith('settings')
   })
 
-  it('não aparece para admin comum', () => {
-    render(<Sidebar user={admin} />)
+  it('aparece para admin comum (acesso à aba White Label) e não aparece para usuário comum', () => {
+    const normalUser: User = { ...baseUser, role: 'user', is_super_admin: false }
+    const { rerender } = render(<Sidebar user={admin} />)
+    expect(screen.getByTestId('nav-configuracao')).toBeInTheDocument()
+
+    rerender(<Sidebar user={normalUser} />)
     expect(screen.queryByTestId('nav-configuracao')).toBeNull()
   })
 })

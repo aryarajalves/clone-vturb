@@ -37,6 +37,20 @@ export const ghostButtonStyle: React.CSSProperties = {
   cursor: 'pointer',
 }
 
+export const secondaryButtonStyle: React.CSSProperties = {
+  display: 'inline-flex',
+  alignItems: 'center',
+  gap: '0.45rem',
+  padding: '0.65rem 1rem',
+  borderRadius: '10px',
+  border: '1px solid #cbd5e1',
+  backgroundColor: '#f8fafc',
+  color: '#334155',
+  fontWeight: 600,
+  fontSize: '0.85rem',
+  cursor: 'pointer',
+}
+
 export const modalBackdropStyle: React.CSSProperties = {
   position: 'fixed',
   top: 0,

@@ -23,8 +23,11 @@ export const VideoPitchDelayTab: React.FC<VideoPitchDelayTabProps> = ({
     persistence: true,
   }
 
+  const maxDuration = video.duration && video.duration > 0 ? Math.max(1, Math.floor(video.duration)) : Math.max(600, current.time || 60)
+  const initialTime = Math.min(Math.max(0, current.time ?? 0), maxDuration)
+
   const [enabled, setEnabled] = useState(Boolean(current.enabled))
-  const [time, setTime] = useState(current.time || 60)
+  const [time, setTime] = useState(initialTime)
   const [targetCss, setTargetCss] = useState(current.target_css_selector || '.delay-pitch, #oferta-pitch')
   const [autoScroll, setAutoScroll] = useState(current.auto_scroll ?? true)
   const [persistence, setPersistence] = useState(current.persistence ?? true)
@@ -32,8 +35,13 @@ export const VideoPitchDelayTab: React.FC<VideoPitchDelayTabProps> = ({
   const [copied, setCopied] = useState(false)
 
   const formatSeconds = (sec: number) => {
-    const mins = Math.floor(sec / 60)
-    const secs = sec % 60
+    const total = Math.max(0, Math.floor(sec))
+    const hrs = Math.floor(total / 3600)
+    const mins = Math.floor((total % 3600) / 60)
+    const secs = total % 60
+    if (hrs > 0) {
+      return `${hrs.toString().padStart(2, '0')}:${mins.toString().padStart(2, '0')}:${secs.toString().padStart(2, '0')}`
+    }
     return `${mins.toString().padStart(2, '0')}:${secs.toString().padStart(2, '0')}`
   }
 
@@ -216,29 +224,55 @@ export const VideoPitchDelayTab: React.FC<VideoPitchDelayTabProps> = ({
             </h4>
 
             <div style={{ marginBottom: '1.25rem' }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '0.4rem' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.5rem' }}>
                 <label style={{ fontSize: '0.875rem', fontWeight: 600, color: '#334155' }}>
-                  Tempo para Exibir a Oferta (em segundos)
+                  Tempo para Exibir a Oferta
                 </label>
-                <span style={{ fontSize: '0.85rem', color: '#7c3aed', fontWeight: 700 }}>
-                  {time}s ({formatSeconds(time)})
+                <span
+                  data-testid="pitch-delay-time-display"
+                  style={{
+                    fontSize: '0.82rem',
+                    color: '#7c3aed',
+                    background: '#f5f3ff',
+                    border: '1px solid #ddd6fe',
+                    borderRadius: '999px',
+                    padding: '0.15rem 0.6rem',
+                    fontWeight: 700,
+                  }}
+                >
+                  {formatSeconds(time)} ({time}s)
                 </span>
               </div>
               <input
-                type="number"
+                type="range"
                 data-testid="pitch-delay-time-input"
                 disabled={!enabled}
-                min={1}
-                value={time}
-                onChange={(e) => setTime(Math.max(1, Number(e.target.value)))}
+                min={0}
+                max={maxDuration}
+                step={1}
+                value={Math.min(time, maxDuration)}
+                onChange={(e) => setTime(Number(e.target.value))}
                 style={{
                   width: '100%',
-                  padding: '0.65rem 0.85rem',
-                  borderRadius: '8px',
-                  border: '1px solid #cbd5e1',
-                  fontSize: '0.9rem',
+                  accentColor: '#7c3aed',
+                  cursor: enabled ? 'pointer' : 'not-allowed',
+                  height: '6px',
                 }}
               />
+              <div
+                style={{
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  marginTop: '0.35rem',
+                  fontSize: '0.75rem',
+                  color: '#64748b',
+                }}
+              >
+                <span data-testid="pitch-delay-min-label">Mín: 00:00 (0s)</span>
+                <span data-testid="pitch-delay-max-label">
+                  Máx: {formatSeconds(maxDuration)} ({maxDuration}s)
+                </span>
+              </div>
             </div>
 
             <div style={{ marginBottom: '1.25rem' }}>

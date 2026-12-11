@@ -59,4 +59,20 @@ describe('Topbar - Identificação do Super Admin e Modal de Logout', () => {
     fireEvent.click(screen.getByTestId('logout-modal-confirm'))
     expect(onLogout).toHaveBeenCalled()
   })
+
+  it('usa tema claro no modal, não fecha ao clicar no backdrop e fecha com tecla ESC', () => {
+    render(<Topbar user={mockSuperAdmin} onOpenImport={vi.fn()} onLogout={vi.fn()} />)
+
+    fireEvent.click(screen.getByTestId('btn-logout'))
+    const content = screen.getByTestId('logout-modal-content')
+    expect(content).toHaveStyle({ backgroundColor: '#ffffff' })
+
+    // Clicar no backdrop não fecha
+    fireEvent.click(screen.getByTestId('logout-modal-backdrop'))
+    expect(screen.getByTestId('logout-modal-content')).toBeInTheDocument()
+
+    // Tecla ESC fecha
+    fireEvent.keyDown(window, { key: 'Escape' })
+    expect(screen.queryByTestId('logout-modal-content')).not.toBeInTheDocument()
+  })
 })

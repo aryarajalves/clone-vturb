@@ -35,11 +35,23 @@ describe('Central de Ajuda & Regras de Acesso da Sidebar', () => {
     expect(onBackMock).toHaveBeenCalledTimes(1)
   })
 
-  it('NÃO inclui tópico de backup automático na documentação', () => {
+  it('NÃO inclui tópicos exclusivos de Super Admin (Backup, Servidor e Logs, Auditoria, Erros HTTP)', () => {
     render(<DocumentationView />)
 
     const topicsNav = screen.getByTestId('doc-topics-list')
-    expect(topicsNav.textContent?.toLowerCase()).not.toContain('backup')
+    const navText = topicsNav.textContent?.toLowerCase() || ''
+    expect(navText).not.toContain('backup')
+    expect(navText).not.toContain('servidor e logs')
+    expect(navText).not.toContain('auditoria')
+    expect(navText).not.toContain('erros http')
+  })
+
+  it('inclui os novos tópicos atualizados (Configurações & CTA, Pixels & Rastreamento e Segurança & Domínios)', () => {
+    render(<DocumentationView />)
+
+    expect(screen.getByTestId('doc-topic-item-configuracoes-cta')).toBeInTheDocument()
+    expect(screen.getByTestId('doc-topic-item-pixels-rastreamento')).toBeInTheDocument()
+    expect(screen.getByTestId('doc-topic-item-seguranca-dominios')).toBeInTheDocument()
   })
 
   it('permite alternar entre tópicos clicando na lista lateral e exibe o print correspondente', async () => {
@@ -55,17 +67,21 @@ describe('Central de Ajuda & Regras de Acesso da Sidebar', () => {
     expect(screenshot).toHaveAttribute('src', '/help-screenshots/modo-turbo.png')
   })
 
-  it('permite navegar para o próximo tópico através do botão "Próximo"', async () => {
+  it('permite navegar para o próximo tópico através do botão "Próximo" e sobe até o topo', async () => {
     render(<DocumentationView />)
+
+    const scrollContainer = screen.getByTestId('doc-content-scroll')
+    scrollContainer.scrollTop = 450
 
     const nextBtn = screen.getByTestId('btn-doc-next')
     await act(async () => {
       fireEvent.click(nextBtn)
     })
 
-    expect(screen.getByTestId('doc-topic-title')).toHaveTextContent('Estilização & Personalização do Player')
+    expect(screen.getByTestId('doc-topic-title')).toHaveTextContent('Configurações do Vídeo & Botão de CTA')
     const screenshot = screen.getByTestId('doc-topic-screenshot')
-    expect(screenshot).toHaveAttribute('src', '/help-screenshots/estilizacao-player.png')
+    expect(screenshot).toHaveAttribute('src', '/help-screenshots/configuracoes-cta.png')
+    expect(scrollContainer.scrollTop).toBe(0)
   })
 
   it('filtra tópicos pela barra de busca e exibe mensagem amigável caso não encontre', async () => {
@@ -76,7 +92,7 @@ describe('Central de Ajuda & Regras de Acesso da Sidebar', () => {
       fireEvent.change(searchInput, { target: { value: 'Pitch Delay' } })
     })
 
-    expect(screen.getByTestId('doc-topic-title')).toHaveTextContent('Pitch Delay & Botão de Compra')
+    expect(screen.getByTestId('doc-topic-title')).toHaveTextContent('Conteúdo Oculto (Pitch Delay)')
 
     // Busca inexistente
     await act(async () => {

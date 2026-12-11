@@ -20,13 +20,17 @@ import { BackupCreationModal } from './BackupCreationModal'
 
 interface BackupManagementViewProps {
   showToast: (msg: string) => void
+  embedded?: boolean
 }
 
 type BackupSubTab = 's3' | 'schedule' | 'import'
 
 const BACKUP_TAB_KEY = 'vturb_backup_active_subtab'
 
-export const BackupManagementView: React.FC<BackupManagementViewProps> = ({ showToast }) => {
+export const BackupManagementView: React.FC<BackupManagementViewProps> = ({
+  showToast,
+  embedded = false,
+}) => {
   // Persistência da subaba no localStorage ao recarregar a página
   const [activeTab, setActiveTab] = useState<BackupSubTab>(() => {
     const saved = localStorage.getItem(BACKUP_TAB_KEY)
@@ -166,15 +170,19 @@ export const BackupManagementView: React.FC<BackupManagementViewProps> = ({ show
   return (
     <main
       data-testid="backup-management-view"
-      style={{
-        flex: 1,
-        padding: '2rem 3rem',
-        width: '100%',
-        minWidth: 0,
-        boxSizing: 'border-box',
-        height: '100%',
-        overflowY: 'auto',
-      }}
+      style={
+        embedded
+          ? { width: '100%', minWidth: 0, boxSizing: 'border-box' }
+          : {
+              flex: 1,
+              padding: '2rem 3rem',
+              width: '100%',
+              minWidth: 0,
+              boxSizing: 'border-box',
+              height: '100%',
+              overflowY: 'auto',
+            }
+      }
     >
       {/* Cabeçalho da Página */}
       <div
@@ -182,23 +190,25 @@ export const BackupManagementView: React.FC<BackupManagementViewProps> = ({ show
           display: 'flex',
           justifyContent: 'space-between',
           alignItems: 'center',
-          marginBottom: '2rem',
+          marginBottom: embedded ? '1.25rem' : '2rem',
           flexWrap: 'wrap',
           gap: '1rem',
         }}
       >
         <div>
-          <h2
-            data-testid="backup-management-title"
-            style={{
-              fontSize: '1.65rem',
-              fontWeight: 700,
-              color: '#0f172a',
-              margin: 0,
-            }}
-          >
-            Backup Automático
-          </h2>
+          {!embedded && (
+            <h2
+              data-testid="backup-management-title"
+              style={{
+                fontSize: '1.65rem',
+                fontWeight: 700,
+                color: '#0f172a',
+                margin: 0,
+              }}
+            >
+              Backup Automático
+            </h2>
+          )}
           <span style={{ fontSize: '0.9rem', color: '#64748b' }}>
             Gerenciamento e sincronização dos backups do PostgreSQL com o Backblaze B2 (S3)
           </span>

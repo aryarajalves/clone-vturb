@@ -22,7 +22,7 @@ services:
       - SUPER_ADMIN_EMAIL=${SUPER_ADMIN_EMAIL:-admin@vturb.com}
       - SUPER_ADMIN_PASSWORD=${SUPER_ADMIN_PASSWORD:-Admin123456!}
       - JWT_SECRET_KEY=${JWT_SECRET_KEY:-sua-chave-secreta-super-segura-vturb-jwt-2026}
-      - JWT_ACCESS_TOKEN_EXPIRE_HOURS=${JWT_ACCESS_TOKEN_EXPIRE_HOURS:-24h}
+      - JWT_ACCESS_TOKEN_EXPIRE_HOURS=${JWT_ACCESS_TOKEN_EXPIRE_HOURS:-0}
       - BACKBLAZE_KEY_ID=${BACKBLAZE_KEY_ID:-}
       - BACKBLAZE_APPLICATION_KEY=${BACKBLAZE_APPLICATION_KEY:-}
       - BACKBLAZE_BUCKET_NAME=${BACKBLAZE_BUCKET_NAME:-}
@@ -44,6 +44,8 @@ services:
       - RATE_LIMIT_ENABLED=${RATE_LIMIT_ENABLED:-true}
     volumes:
       - backend_uploads:/app/static/uploads
+      - backend_white_label:/app/static/white_label
+      - /var/run/docker.sock:/var/run/docker.sock:ro
     healthcheck:
       test: ["CMD-SHELL", "curl -f http://localhost:8000/health/ || exit 1"]
       interval: 15s
@@ -94,7 +96,7 @@ services:
       - SUPER_ADMIN_EMAIL=${SUPER_ADMIN_EMAIL:-admin@vturb.com}
       - SUPER_ADMIN_PASSWORD=${SUPER_ADMIN_PASSWORD:-Admin123456!}
       - JWT_SECRET_KEY=${JWT_SECRET_KEY:-sua-chave-secreta-super-segura-vturb-jwt-2026}
-      - JWT_ACCESS_TOKEN_EXPIRE_HOURS=${JWT_ACCESS_TOKEN_EXPIRE_HOURS:-24h}
+      - JWT_ACCESS_TOKEN_EXPIRE_HOURS=${JWT_ACCESS_TOKEN_EXPIRE_HOURS:-0}
       - BACKBLAZE_KEY_ID=${BACKBLAZE_KEY_ID:-}
       - BACKBLAZE_APPLICATION_KEY=${BACKBLAZE_APPLICATION_KEY:-}
       - BACKBLAZE_BUCKET_NAME=${BACKBLAZE_BUCKET_NAME:-}
@@ -157,7 +159,7 @@ services:
       - SUPER_ADMIN_EMAIL=${SUPER_ADMIN_EMAIL:-admin@vturb.com}
       - SUPER_ADMIN_PASSWORD=${SUPER_ADMIN_PASSWORD:-Admin123456!}
       - JWT_SECRET_KEY=${JWT_SECRET_KEY:-sua-chave-secreta-super-segura-vturb-jwt-2026}
-      - JWT_ACCESS_TOKEN_EXPIRE_HOURS=${JWT_ACCESS_TOKEN_EXPIRE_HOURS:-24h}
+      - JWT_ACCESS_TOKEN_EXPIRE_HOURS=${JWT_ACCESS_TOKEN_EXPIRE_HOURS:-0}
       - BACKBLAZE_KEY_ID=${BACKBLAZE_KEY_ID:-}
       - BACKBLAZE_APPLICATION_KEY=${BACKBLAZE_APPLICATION_KEY:-}
       - BACKBLAZE_BUCKET_NAME=${BACKBLAZE_BUCKET_NAME:-}
@@ -197,6 +199,8 @@ services:
 volumes:
   backend_uploads:
     name: vturb_backend_uploads_prod
+  backend_white_label:
+    name: vturb_backend_white_label_prod
 
 networks:
   network_swarm_public:

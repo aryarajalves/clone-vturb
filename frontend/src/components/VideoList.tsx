@@ -382,6 +382,8 @@ export const VideoList: React.FC<VideoListProps> = ({
               <button
                 type="button"
                 data-testid={`edit-btn-${video.id}`}
+                data-audit-video-open={video.id}
+                data-audit-video-title={video.title}
                 onClick={() => onEdit(video)}
                 title="Editar Configurações, Embedding e Métricas"
                 style={{

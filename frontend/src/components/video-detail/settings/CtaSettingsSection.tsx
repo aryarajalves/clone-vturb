@@ -11,6 +11,18 @@ interface CtaSettingsSectionProps {
   ctaLink: string
   setCtaLink: (val: string) => void
   primaryColor: string
+  videoDuration?: number
+}
+
+const formatDurationLabel = (sec: number) => {
+  const total = Math.max(0, Math.floor(sec))
+  const hrs = Math.floor(total / 3600)
+  const mins = Math.floor((total % 3600) / 60)
+  const secs = total % 60
+  if (hrs > 0) {
+    return `${hrs.toString().padStart(2, '0')}:${mins.toString().padStart(2, '0')}:${secs.toString().padStart(2, '0')}`
+  }
+  return `${mins.toString().padStart(2, '0')}:${secs.toString().padStart(2, '0')}`
 }
 
 export const CtaSettingsSection: React.FC<CtaSettingsSectionProps> = ({
@@ -23,7 +35,10 @@ export const CtaSettingsSection: React.FC<CtaSettingsSectionProps> = ({
   ctaLink,
   setCtaLink,
   primaryColor,
+  videoDuration,
 }) => {
+  const maxDuration = videoDuration && videoDuration > 0 ? Math.max(1, Math.floor(videoDuration)) : Math.max(600, ctaTime || 60)
+  const clampedCtaTime = Math.min(Math.max(0, ctaTime), maxDuration)
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '1.5rem' }}>
       <div style={{ background: '#ffffff', border: '1px solid #e2e8f0', borderRadius: '12px', padding: '1.5rem', boxShadow: '0 1px 3px rgba(0,0,0,0.04)' }}>
@@ -54,23 +69,44 @@ export const CtaSettingsSection: React.FC<CtaSettingsSectionProps> = ({
         {ctaEnabled ? (
           <div style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1.25rem' }}>
-              {/* Delay em Segundos */}
+              {/* Delay em Segundos (Slider do 00:00 até a duração do vídeo) */}
               <div>
-                <label style={{ display: 'block', fontSize: '0.85rem', fontWeight: 600, color: '#334155', marginBottom: '0.4rem' }}>
-                  <Clock size={14} style={{ display: 'inline', marginRight: '4px', verticalAlign: '-1px' }} />
-                  Tempo de Delay (em segundos)
-                </label>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.5rem' }}>
+                  <label style={{ fontSize: '0.85rem', fontWeight: 600, color: '#334155' }}>
+                    <Clock size={14} style={{ display: 'inline', marginRight: '4px', verticalAlign: '-1px' }} />
+                    Tempo de Delay
+                  </label>
+                  <span
+                    data-testid="settings-cta-time-display"
+                    style={{
+                      fontSize: '0.8rem',
+                      fontWeight: 700,
+                      color: '#059669',
+                      background: '#ecfdf5',
+                      border: '1px solid #a7f3d0',
+                      borderRadius: '999px',
+                      padding: '0.15rem 0.55rem',
+                    }}
+                  >
+                    {formatDurationLabel(clampedCtaTime)} ({clampedCtaTime}s)
+                  </span>
+                </div>
                 <input
-                  type="number"
-                  min="0"
+                  type="range"
+                  min={0}
+                  max={maxDuration}
+                  step={1}
                   data-testid="settings-cta-time-input"
-                  value={ctaTime}
+                  value={clampedCtaTime}
                   onChange={(e) => setCtaTime(Number(e.target.value))}
-                  placeholder="ex: 60"
-                  style={{ width: '100%', padding: '0.65rem 0.85rem', borderRadius: '8px', border: '1px solid #cbd5e1', fontSize: '0.9rem', outline: 'none', boxSizing: 'border-box' }}
+                  style={{ width: '100%', accentColor: '#10b981', cursor: 'pointer', height: '6px' }}
                 />
+                <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: '0.35rem', fontSize: '0.75rem', color: '#64748b' }}>
+                  <span data-testid="settings-cta-min-label">Mín: 00:00 (0s)</span>
+                  <span data-testid="settings-cta-max-label">Máx: {formatDurationLabel(maxDuration)} ({maxDuration}s)</span>
+                </div>
                 <span style={{ display: 'block', marginTop: '0.35rem', fontSize: '0.75rem', color: '#64748b' }}>
-                  O botão surgirá automaticamente aos {ctaTime}s ({Math.floor(ctaTime / 60)}m {ctaTime % 60}s) de vídeo.
+                  O botão surgirá automaticamente aos {clampedCtaTime}s ({formatDurationLabel(clampedCtaTime)}) de vídeo.
                 </span>
               </div>
 

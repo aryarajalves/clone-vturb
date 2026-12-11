@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react'
+import React, { useState, useMemo, useRef, useEffect } from 'react'
 import {
   HelpCircle,
   Search,
@@ -12,6 +12,9 @@ import {
   BarChart2,
   Users,
   ArrowLeft,
+  Sliders,
+  Target,
+  Shield,
 } from 'lucide-react'
 import { DOC_TOPICS } from './docsData'
 import { DocTopicDetail } from './DocTopicDetail'
@@ -24,6 +27,7 @@ interface DocumentationViewProps {
 export const DocumentationView: React.FC<DocumentationViewProps> = ({ onBack }) => {
   const [selectedTopicId, setSelectedTopicId] = useState<string>(DOC_TOPICS[0].id)
   const [searchTerm, setSearchTerm] = useState<string>('')
+  const contentScrollRef = useRef<HTMLElement | null>(null)
 
   const getTopicIcon = (name: string, isActive: boolean) => {
     const color = isActive ? '#0284c7' : '#64748b'
@@ -47,6 +51,12 @@ export const DocumentationView: React.FC<DocumentationViewProps> = ({ onBack }) 
         return <BarChart2 size={size} color={color} />
       case 'Users':
         return <Users size={size} color={color} />
+      case 'Sliders':
+        return <Sliders size={size} color={color} />
+      case 'Target':
+        return <Target size={size} color={color} />
+      case 'Shield':
+        return <Shield size={size} color={color} />
       default:
         return <HelpCircle size={size} color={color} />
     }
@@ -80,6 +90,19 @@ export const DocumentationView: React.FC<DocumentationViewProps> = ({ onBack }) 
   const currentIndex = DOC_TOPICS.findIndex((t) => t.id === currentTopic.id)
   const prevTopic = currentIndex > 0 ? DOC_TOPICS[currentIndex - 1] : null
   const nextTopic = currentIndex < DOC_TOPICS.length - 1 ? DOC_TOPICS[currentIndex + 1] : null
+
+  // Ao trocar de tópico (Próximo, Anterior ou menu lateral), rola automaticamente para o topo
+  useEffect(() => {
+    if (contentScrollRef.current) {
+      contentScrollRef.current.scrollTop = 0
+      if (typeof contentScrollRef.current.scrollTo === 'function') {
+        contentScrollRef.current.scrollTo({ top: 0, behavior: 'smooth' })
+      }
+    }
+    if (typeof window !== 'undefined' && typeof window.scrollTo === 'function') {
+      window.scrollTo({ top: 0, behavior: 'smooth' })
+    }
+  }, [currentTopic.id])
 
   return (
     <main
@@ -115,6 +138,7 @@ export const DocumentationView: React.FC<DocumentationViewProps> = ({ onBack }) 
               <button
                 type="button"
                 data-testid="btn-back-to-videos"
+                data-audit-ignore="true"
                 onClick={onBack}
                 style={{
                   display: 'inline-flex',
@@ -297,6 +321,8 @@ export const DocumentationView: React.FC<DocumentationViewProps> = ({ onBack }) 
 
         {/* Visualização do Conteúdo do Tópico - Scroll independente */}
         <section
+          ref={contentScrollRef}
+          data-testid="doc-content-scroll"
           style={{
             flex: 1,
             height: '100%',

@@ -20,11 +20,14 @@ describe('LoginView Component', () => {
     expect(screen.getByTestId('login-password-input')).toBeInTheDocument()
     expect(screen.getByTestId('login-submit-btn')).toBeInTheDocument()
 
-    // Coluna direita (showcase visual)
+    // Coluna direita (arte 3D clara editorial + barra de destaques)
     expect(screen.getByTestId('login-image-column')).toBeInTheDocument()
-    expect(screen.getByText('Alta Conversão')).toBeInTheDocument()
-    expect(screen.getByText('Smart Autoplay Ativo')).toBeInTheDocument()
-    expect(screen.getByText('Turbo Autoplay')).toBeInTheDocument()
+    const heroImg = screen.getByTestId('login-hero-artwork')
+    expect(heroImg).toBeInTheDocument()
+    expect(heroImg).toHaveAttribute('src', '/login-hero-3d.jpg')
+    expect(screen.getByText('Smart Autoplay')).toBeInTheDocument()
+    expect(screen.getByText('Retenção Real')).toBeInTheDocument()
+    expect(screen.getByText('Anti-Download')).toBeInTheDocument()
     expect(screen.queryByText(/Proteção Máxima com Argon2id/i)).not.toBeInTheDocument()
   })
 

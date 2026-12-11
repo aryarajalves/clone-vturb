@@ -51,6 +51,9 @@ dist/
 build/
 out/
 
+# Uploads locais de White Label (persistidos em volume Docker em produção)
+backend/static/white_label/
+
 # IDE & OS
 .idea/
 .vscode/

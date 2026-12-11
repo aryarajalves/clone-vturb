@@ -1,6 +1,8 @@
 import React from 'react'
 import { Plus, Play, LogOut } from 'lucide-react'
 import type { User } from '../types/auth'
+import { useWhiteLabel } from '../contexts/WhiteLabelContext'
+import { resolveWhiteLabelAssetUrl } from '../services/whiteLabelApi'
 
 interface TopbarProps {
   totalPlays?: number
@@ -17,6 +19,20 @@ export const Topbar: React.FC<TopbarProps> = ({
   onLogout,
 }) => {
   const [isLogoutModalOpen, setIsLogoutModalOpen] = React.useState(false)
+  const { settings: whiteLabel } = useWhiteLabel()
+  const brandName = whiteLabel.brand_name || 'Smart VSL'
+  const customLogoUrl = resolveWhiteLabelAssetUrl(whiteLabel.logo_icon_url)
+
+  React.useEffect(() => {
+    if (!isLogoutModalOpen) return
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setIsLogoutModalOpen(false)
+      }
+    }
+    window.addEventListener('keydown', handleKeyDown)
+    return () => window.removeEventListener('keydown', handleKeyDown)
+  }, [isLogoutModalOpen])
 
   const handleConfirmLogout = () => {
     setIsLogoutModalOpen(false)
@@ -42,22 +58,38 @@ export const Topbar: React.FC<TopbarProps> = ({
           boxSizing: 'border-box',
         }}
       >
-        {/* Logo VTurb */}
+        {/* Logo da Plataforma (White Label) */}
         <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem' }}>
-          <div
-            style={{
-              width: '36px',
-              height: '36px',
-              borderRadius: '8px',
-              background: 'linear-gradient(135deg, #ef4444, #dc2626)',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              boxShadow: '0 2px 8px rgba(239, 68, 68, 0.3)',
-            }}
-          >
-            <Play size={18} color="#ffffff" fill="#ffffff" style={{ marginLeft: '2px' }} />
-          </div>
+          {customLogoUrl ? (
+            <img
+              src={customLogoUrl}
+              alt={brandName}
+              data-testid="topbar-custom-logo"
+              style={{
+                width: '36px',
+                height: '36px',
+                borderRadius: '8px',
+                objectFit: 'cover',
+                boxShadow: '0 2px 8px rgba(15, 23, 42, 0.12)',
+              }}
+            />
+          ) : (
+            <div
+              data-testid="topbar-default-logo"
+              style={{
+                width: '36px',
+                height: '36px',
+                borderRadius: '8px',
+                background: 'linear-gradient(135deg, #ef4444, #dc2626)',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                boxShadow: '0 2px 8px rgba(239, 68, 68, 0.3)',
+              }}
+            >
+              <Play size={18} color="#ffffff" fill="#ffffff" style={{ marginLeft: '2px' }} />
+            </div>
+          )}
           <span
             data-testid="vturb-logo-text"
             style={{
@@ -67,7 +99,7 @@ export const Topbar: React.FC<TopbarProps> = ({
               letterSpacing: '-0.5px',
             }}
           >
-            Smart VSL
+            {brandName}
           </span>
         </div>
 
@@ -186,7 +218,7 @@ export const Topbar: React.FC<TopbarProps> = ({
         </div>
       </header>
 
-      {/* Popup de Confirmação de Logout com Backdrop Escuro */}
+      {/* Popup de Confirmação de Logout no tema claro do SmartVSL */}
       {isLogoutModalOpen && (
         <div
           data-testid="logout-modal-backdrop"
@@ -196,7 +228,7 @@ export const Topbar: React.FC<TopbarProps> = ({
             left: 0,
             width: '100vw',
             height: '100vh',
-            backgroundColor: 'rgba(0, 0, 0, 0.75)',
+            backgroundColor: 'rgba(15, 23, 42, 0.55)',
             backdropFilter: 'blur(4px)',
             display: 'flex',
             alignItems: 'center',
@@ -208,14 +240,14 @@ export const Topbar: React.FC<TopbarProps> = ({
           <div
             data-testid="logout-modal-content"
             style={{
-              background: 'linear-gradient(135deg, rgba(30, 32, 45, 0.95), rgba(20, 22, 30, 0.98))',
-              border: '1px solid rgba(255, 255, 255, 0.12)',
+              backgroundColor: '#ffffff',
+              border: '1px solid #e2e8f0',
               borderRadius: '16px',
               padding: '2rem',
               maxWidth: '420px',
               width: '90%',
-              boxShadow: '0 20px 50px rgba(0, 0, 0, 0.6)',
-              color: '#f3f4f6',
+              boxShadow: '0 20px 50px rgba(15, 23, 42, 0.18)',
+              color: '#0f172a',
               textAlign: 'center',
             }}
             onClick={(e) => e.stopPropagation()}
@@ -225,38 +257,40 @@ export const Topbar: React.FC<TopbarProps> = ({
                 width: '54px',
                 height: '54px',
                 borderRadius: '50%',
-                background: 'rgba(239, 68, 68, 0.15)',
-                border: '1px solid rgba(239, 68, 68, 0.3)',
+                backgroundColor: '#fef2f2',
+                border: '1px solid #fecaca',
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
                 margin: '0 auto 1.25rem',
-                color: '#ef4444',
+                color: '#dc2626',
               }}
             >
-              <LogOut size={26} />
+              <LogOut size={24} />
             </div>
 
-            <h3 style={{ fontSize: '1.25rem', fontWeight: 600, marginBottom: '0.5rem', color: '#ffffff' }}>
+            <h3 style={{ fontSize: '1.2rem', fontWeight: 700, margin: '0 0 0.5rem 0', color: '#0f172a' }}>
               Encerrar Sessão
             </h3>
 
-            <p style={{ color: '#9ca3af', fontSize: '0.95rem', marginBottom: '1.75rem', lineHeight: '1.5' }}>
+            <p style={{ color: '#64748b', fontSize: '0.92rem', margin: '0 0 1.75rem 0', lineHeight: '1.55' }}>
               Tem certeza de que deseja sair da sua conta e retornar para a tela inicial de login?
             </p>
 
-            <div style={{ display: 'flex', gap: '1rem', justifyContent: 'center' }}>
+            <div style={{ display: 'flex', gap: '0.75rem', justifyContent: 'center' }}>
               <button
                 type="button"
                 data-testid="logout-modal-cancel"
                 onClick={() => setIsLogoutModalOpen(false)}
                 style={{
-                  padding: '0.75rem 1.5rem',
+                  flex: 1,
+                  padding: '0.7rem 1.25rem',
                   borderRadius: '10px',
-                  border: '1px solid rgba(255, 255, 255, 0.15)',
-                  background: 'rgba(255, 255, 255, 0.05)',
-                  color: '#d1d5db',
-                  fontWeight: 500,
+                  border: '1px solid #cbd5e1',
+                  backgroundColor: '#f8fafc',
+                  color: '#334155',
+                  fontSize: '0.9rem',
+                  fontWeight: 600,
                   cursor: 'pointer',
                   transition: 'all 0.2s',
                 }}
@@ -269,14 +303,16 @@ export const Topbar: React.FC<TopbarProps> = ({
                 data-testid="logout-modal-confirm"
                 onClick={handleConfirmLogout}
                 style={{
-                  padding: '0.75rem 1.5rem',
+                  flex: 1,
+                  padding: '0.7rem 1.25rem',
                   borderRadius: '10px',
                   border: 'none',
-                  background: 'linear-gradient(135deg, #ef4444, #dc2626)',
+                  backgroundColor: '#dc2626',
                   color: '#ffffff',
+                  fontSize: '0.9rem',
                   fontWeight: 600,
                   cursor: 'pointer',
-                  boxShadow: '0 4px 15px rgba(239, 68, 68, 0.4)',
+                  boxShadow: '0 4px 12px rgba(220, 38, 38, 0.25)',
                   transition: 'all 0.2s',
                 }}
               >

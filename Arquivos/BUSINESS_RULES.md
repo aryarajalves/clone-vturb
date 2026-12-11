@@ -183,8 +183,17 @@ Documento de referência para decisões de arquitetura e produto do ProjetoVturb
 
 ---
 
-## 9. Backup Automático e Armazenamento no Backblaze B2 (S3)
-- [x] **Localização no Sidebar:** O botão "Backup Automático" fica posicionado **logo acima** do botão "Gestão de Usuário" e visível exclusivamente para o Super Admin.
+## 9. Servidor e Logs (Logs dos Contêineres + Backup Automático no Backblaze B2)
+- [x] **Localização no Sidebar:** O botão **"Servidor e Logs"** fica posicionado na seção **"SEGURANÇA & ACESSO"** logo acima de **"Gestão de Usuário"** e é visível exclusivamente para o Super Admin.
+- [x] **Estrutura em Abas (ordem padrão):**
+  1. **Infraestrutura & Recursos (aba padrão):** tema claro do SmartVSL com 3 sub-abas:
+     - *Recursos do Servidor (RAM & CPU):* uso de RAM da VPS, consumo do contêiner da API, CPU, vCPUs, maiores picos do dia (Horário Oficial de Brasília `America/Sao_Paulo`) e diretrizes.
+     - *Conexões & Banco (PostgreSQL):* conexões em uso no pool, maior pico registrado hoje, capacidade configurada (`UVICORN_WORKERS`, `DB_POOL_SIZE`, `DB_MAX_OVERFLOW`), conexões globais do PostgreSQL e tamanho do banco do projeto + cluster total em disco.
+     - *Configurações de Alertas (Webhook):* limites independentes com slider para Pool (20%–95%), RAM (50%–95%) e CPU (50%–95%), cooldown anti-spam, URL de Webhook protegida contra SSRF, botão Testar Webhook e payload JSON universal (compatível com Discord, Slack, n8n e WhatsApp). Rotas `/server/infra/*` restritas exclusivamente ao Super Admin.
+  2. **Backup Automático (S3):** reúne o painel completo de Backups no S3, Agendamento Automático e Importar Backup Externo.
+  3. **Logs dos Contêineres:** exibe apenas os contêineres de aplicação pertencentes ao SmartVSL (`backend`, `frontend` e `worker`; exclui `postgres`) em modo **somente leitura** via `/var/run/docker.sock:ro`, com atualização ao vivo (Pausar/Retomar), auto-scroll, seletor de quantidade de linhas (100/200/500/1000), filtro por nível (`all`, `error`, `warning`, `info`), busca textual, cópia, download `.log` e mascaramento automático de segredos/tokens. Rotas `/server/*` restritas exclusivamente ao Super Admin (`HTTP 403` para demais perfis).
+  4. **Auditoria da Plataforma:** disparo manual (preparado para rotina agendada no banco `system_health_audits`) com SQL Query Profiler por vídeo, verificação opcional de URLs de vídeo/thumbnail com proteção SSRF, simulação segura de escrita no banco com `savepoint` + `rollback()`, saúde das integrações (PostgreSQL, Redis, Backblaze B2, Brevo, Docker Socket), varredura dinâmica de telas e botões da barra lateral em segundo plano (`uiAuditRunner` em iframe oculto sem Chrome/Playwright, bloqueando botões destrutivos), pop-up centralizado com cronômetro ao vivo, botão Copiar Relatório e histórico paginado com exclusão protegida. Rotas `/server/audit/*` restritas exclusivamente ao Super Admin.
+  5. **Erros HTTP:** captura automática via middleware de qualquer resposta com `status >= 400` na tabela `http_error_logs` (mascarando tokens/senhas em query strings), exibindo data e horário oficial de Brasília (`America/Sao_Paulo`), status, método/rota, mensagem, IP e duração, com paginação real, filtro por grupo de status (`5xx`, `429`, `404`, `4xx`), busca, botão Copiar Erros e limpeza protegida por modal de confirmação. Rotas `/server/http-errors/*` restritas exclusivamente ao Super Admin. Rate limit de `/videos/lead-event` e `/videos/lead-play` elevado para `1000/minute`.
 - [x] **Provedor de Armazenamento:** Os dumps compactados (`.dump.gz`) do banco de dados PostgreSQL são armazenados no **Backblaze B2** utilizando o protocolo S3.
 - [x] **Identidade Visual:** Segue a identidade visual padrão do VTurb (fundo claro `#f8fafc`, cartões brancos com sombras sutis, bordas elegantes e elementos em azul/vermelho).
 - [x] **Abas do Painel de Backup:**

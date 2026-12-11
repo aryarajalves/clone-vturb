@@ -33,14 +33,14 @@ def verify_password(plain_password: str, hashed_password: str) -> bool:
         return False
 
 def create_access_token(data: Dict[str, Any], expires_delta: Optional[timedelta] = None) -> str:
-    """Gera um token JWT com expiração configurada."""
+    """Gera um token JWT. Se JWT_ACCESS_TOKEN_EXPIRE_HOURS <= 0 (e sem expires_delta), não expira."""
     to_encode = data.copy()
     now_utc = datetime.now(timezone.utc)
-    if expires_delta:
-        expire = now_utc + expires_delta
-    else:
-        expire = now_utc + timedelta(hours=settings.JWT_ACCESS_TOKEN_EXPIRE_HOURS)
-    to_encode.update({"exp": expire, "iat": now_utc})
+    to_encode["iat"] = now_utc
+    if expires_delta is not None:
+        to_encode["exp"] = now_utc + expires_delta
+    elif settings.JWT_ACCESS_TOKEN_EXPIRE_HOURS > 0:
+        to_encode["exp"] = now_utc + timedelta(hours=settings.JWT_ACCESS_TOKEN_EXPIRE_HOURS)
     encoded_jwt = jwt.encode(
         to_encode,
         settings.JWT_SECRET_KEY,

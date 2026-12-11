@@ -1,5 +1,5 @@
 import React from 'react'
-import { Video as VideoIcon, Users, Database, HelpCircle, Settings } from 'lucide-react'
+import { Video as VideoIcon, Users, Server, HelpCircle, Settings } from 'lucide-react'
 import type { User } from '../types/auth'
 
 export type SidebarTab = 'videos' | 'docs' | 'users' | 'backups' | 'settings'
@@ -70,6 +70,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
           <button
             type="button"
             data-testid="nav-meus-videos"
+            data-audit-nav-item="videos"
             onClick={() => onSelectTab?.('videos')}
             style={{
               display: 'flex',
@@ -97,6 +98,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
           <button
             type="button"
             data-testid="nav-central-ajuda"
+            data-audit-nav-item="docs"
             onClick={() => onSelectTab?.('docs')}
             style={{
               display: 'flex',
@@ -120,11 +122,12 @@ export const Sidebar: React.FC<SidebarProps> = ({
             <span>Central de Ajuda</span>
           </button>
 
-          {/* Botão de Configuração (MCP) logo abaixo da Central de Ajuda, estritamente para SuperAdmin */}
-          {user?.is_super_admin && (
+          {/* Botão de Configuração (MCP para Super Admin + White Label para Admin e Super Admin) */}
+          {(user?.is_super_admin || user?.role === 'admin') && (
             <button
               type="button"
               data-testid="nav-configuracao"
+              data-audit-nav-item="settings"
               onClick={() => onSelectTab?.('settings')}
               style={{
                 display: 'flex',
@@ -175,11 +178,12 @@ export const Sidebar: React.FC<SidebarProps> = ({
               Segurança & Acesso
             </div>
 
-            {/* Botão de Backup Automático visível estritamente para SuperAdmin */}
+            {/* Botão de Servidor e Logs (Logs dos Contêineres + Backup Automático) visível estritamente para SuperAdmin */}
             {user?.is_super_admin && (
               <button
                 type="button"
                 data-testid="nav-backup-automatico"
+                data-audit-nav-item="server-logs"
                 onClick={() => onSelectTab?.('backups')}
                 style={{
                   display: 'flex',
@@ -199,8 +203,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   transition: 'all 0.2s ease',
                 }}
               >
-                <Database size={20} color={currentTab === 'backups' ? '#0284c7' : '#64748b'} />
-                <span>Backup Automático</span>
+                <Server size={20} color={currentTab === 'backups' ? '#0284c7' : '#64748b'} />
+                <span>Servidor e Logs</span>
               </button>
             )}
 
@@ -209,6 +213,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
               <button
                 type="button"
                 data-testid="nav-gestao-usuarios"
+                data-audit-nav-item="users"
                 onClick={() => onSelectTab?.('users')}
                 style={{
                   display: 'flex',

@@ -1,4 +1,6 @@
+import json
 import logging
+import time
 from pathlib import Path
 from fastapi import FastAPI, Request, Depends, HTTPException, status
 from fastapi.responses import JSONResponse
@@ -12,7 +14,7 @@ from slowapi.errors import RateLimitExceeded
 from starlette.routing import Route
 from app.core.config import settings
 from app.core.database import SessionLocal, get_db
-from app.core.rate_limit import limiter, rate_limit_exceeded_handler
+from app.core.rate_limit import get_real_client_ip, limiter, rate_limit_exceeded_handler
 from app.models.user import User
 from app.core.security import hash_password, verify_password
 from app.api.health import router as health_router
@@ -21,6 +23,11 @@ from app.api.auth import router as auth_router
 from app.api.users import router as users_router
 from app.api.backups import router as backups_router
 from app.api.mcp_settings import router as mcp_settings_router
+from app.api.server_logs import router as server_logs_router
+from app.api.infra import router as infra_router
+from app.api.system_audit import router as system_audit_router
+from app.api.http_errors import record_http_error, router as http_errors_router
+from app.api.white_label import router as white_label_router
 from app.mcp_server import build_mcp_asgi_app, mcp_lifespan
 
 logger = logging.getLogger("projetovturb")
@@ -76,6 +83,10 @@ def init_db():
         import app.models.user   # noqa: F401
         import app.models.backup # noqa: F401
         import app.models.mcp_token  # noqa: F401
+        import app.models.infra  # noqa: F401
+        import app.models.system_audit  # noqa: F401
+        import app.models.http_error  # noqa: F401
+        import app.models.white_label  # noqa: F401
 
         target_engine = engine
         if (settings.DIRECT_DATABASE_URL or "").strip():
@@ -106,6 +117,9 @@ def init_db():
             "CREATE INDEX IF NOT EXISTS ix_video_leads_video_first_play ON video_leads (video_id, first_play_at)",
             "CREATE INDEX IF NOT EXISTS ix_users_role_created_at ON users (role, created_at)",
             "CREATE INDEX IF NOT EXISTS ix_user_invites_created_at ON user_invites (created_at)",
+            "CREATE INDEX IF NOT EXISTS ix_system_health_audits_created_at ON system_health_audits (created_at)",
+            "CREATE INDEX IF NOT EXISTS ix_http_error_logs_created_at ON http_error_logs (created_at)",
+            "CREATE INDEX IF NOT EXISTS ix_http_error_logs_status_created ON http_error_logs (status_code, created_at)",
         ]
         with target_engine.begin() as conn:
             for stmt in index_statements:
@@ -186,6 +200,69 @@ async def global_exception_handler(request: Request, exc: Exception):
     )
 
 # CORS setup
+@app.middleware("http")
+async def capture_http_errors_middleware(request: Request, call_next):
+    """Captura automaticamente qualquer resposta HTTP >= 400 e grava na tabela http_error_logs."""
+    t0 = time.perf_counter()
+    try:
+        response = await call_next(request)
+    except Exception as exc:
+        elapsed_ms = (time.perf_counter() - t0) * 1000.0
+        if request.url.path != "/favicon.ico":
+            record_http_error(
+                method=request.method,
+                path=request.url.path,
+                query_string=request.url.query,
+                status_code=500,
+                detail=f"{type(exc).__name__}: {str(exc)[:300]}",
+                client_ip=get_real_client_ip(request),
+                user_agent=request.headers.get("user-agent"),
+                duration_ms=elapsed_ms,
+            )
+        raise
+
+    if response.status_code >= 400 and request.url.path != "/favicon.ico":
+        elapsed_ms = (time.perf_counter() - t0) * 1000.0
+        detail_text = f"HTTP {response.status_code}"
+        try:
+            content_type = (response.headers.get("content-type") or "").lower()
+            if "application/json" in content_type and hasattr(response, "body_iterator"):
+                body_bytes = b""
+                async for chunk in response.body_iterator:
+                    body_bytes += chunk
+                if body_bytes:
+                    try:
+                        parsed = json.loads(body_bytes.decode("utf-8", errors="replace"))
+                        if isinstance(parsed, dict) and parsed.get("detail") is not None:
+                            detail_text = str(parsed["detail"])
+                    except Exception:
+                        pass
+                from fastapi.responses import Response as FastAPIResponse
+
+                rebuilt = FastAPIResponse(
+                    content=body_bytes,
+                    status_code=response.status_code,
+                    headers=dict(response.headers),
+                    media_type=response.media_type,
+                )
+                response = rebuilt
+        except Exception:
+            pass
+
+        record_http_error(
+            method=request.method,
+            path=request.url.path,
+            query_string=request.url.query,
+            status_code=response.status_code,
+            detail=detail_text,
+            client_ip=get_real_client_ip(request),
+            user_agent=request.headers.get("user-agent"),
+            duration_ms=elapsed_ms,
+        )
+
+    return response
+
+
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
@@ -205,6 +282,11 @@ app.include_router(videos_router)
 app.include_router(users_router)
 app.include_router(backups_router, prefix="/backups", tags=["Backups"])
 app.include_router(mcp_settings_router)
+app.include_router(server_logs_router)
+app.include_router(infra_router)
+app.include_router(system_audit_router)
+app.include_router(http_errors_router)
+app.include_router(white_label_router)
 
 # Servidor MCP (Model Context Protocol) protegido por token Bearer com escopos
 mcp_asgi_app = build_mcp_asgi_app()
