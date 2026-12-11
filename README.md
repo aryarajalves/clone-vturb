@@ -1,6 +1,6 @@
-# Smart VSL - Player de Alta Conversão e Hospedagem de Vídeos `v1.1.5`
+# Smart VSL - Player de Alta Conversão e Hospedagem de Vídeos `v1.1.6`
 
-[![Versão](https://img.shields.io/badge/versão-1.1.5-blue.svg)](README.md)
+[![Versão](https://img.shields.io/badge/versão-1.1.6-blue.svg)](README.md)
 [![Docker](https://img.shields.io/badge/docker-ready-2496ED.svg?logo=docker&logoColor=white)](docker/docker-compose-prod.yml)
 [![Testes](https://img.shields.io/badge/testes-100%25%20passando-success.svg)](README.md)
 
@@ -249,8 +249,15 @@ npm test
 
 | Imagem | Versão Atual | Descrição |
 |---|---|---|
-| `aryalvesfernandes/clone-vturb:frontend-1.1.5` | `1.1.5` | Frontend React + Vite compilado servido via Nginx Alpine com Code Splitting e Embed |
-| `aryalvesfernandes/clone-vturb:backend-1.1.5` | `1.1.5` | API FastAPI + Worker Redis Write-Behind, Argon2id, Rate Limiting e telemetria escalável |
+| `aryalvesfernandes/clone-vturb:frontend-1.1.6` | `1.1.6` | Frontend React + Vite compilado servido via Nginx Alpine com Code Splitting, White Label e Embed |
+| `aryalvesfernandes/clone-vturb:backend-1.1.6` | `1.1.6` | API FastAPI + Worker Redis Write-Behind, Servidor e Logs, Auditoria, White Label e telemetria escalável |
+
+### 🚀 Novidades da Versão 1.1.6
+- **Servidor e Logs (Super Admin):** painel unificado em 5 abas — *Infraestrutura & Recursos* (CPU, RAM, conexões e tamanho do PostgreSQL, picos diários em BRT e alertas Webhook), *Backup Automático (S3)*, *Logs dos Contêineres* ao vivo, *Auditoria da Plataforma* (saúde de vídeos/mídias, profiler SQL, varredura de telas e botões, *Copiar Problemas* e *Abrir Vídeo*) e *Erros HTTP* (captura automática de erros 4xx/5xx + falhas de domínio bloqueado e carregamento de mídia no player, com horário de Brasília e exclusão em massa multi-página).
+- **White Label em Configuração (Admin e Super Admin):** tela `Configuração` dividida em *MCP & Tokens* e *White Label*, permitindo personalizar Nome da Plataforma, Ícone/Logo (+ favicon da aba) e Imagem da Tela de Login, com volume persistente `vturb_backend_white_label_prod`.
+- **Gestão de Usuários & Paginação Real:** criação manual de usuários na plataforma (nome, e-mail sem confirmação, telefone opcional e senha forte de 12+ caracteres) + paginação real no banco e seleção/exclusão em massa multi-página em Usuários Ativos e Convites Gerados.
+- **Player, Telemetria & Sessão:** rate limit de leads aumentado para `1000/min` (0% de perda em testes de carga), correção do Modo Turbo no embed (`currentSpeed` e `playbackRate` sincronizados), sliders de tempo (`00:00` até a duração real do vídeo) em Conteúdo Oculto e Botão de CTA, suporte a `JWT_ACCESS_TOKEN_EXPIRE_HOURS=0` (sessão sem expiração por padrão).
+- **UX & Central de Ajuda:** Central de Ajuda revisada com 12 tópicos atualizados, 13 capturas reais limpas e rolagem automática ao topo; modal de logout padronizado no tema claro; nova arte 3D editorial clara na tela de login.
 
 ### 🚀 Novidades da Versão 1.1.5
 - **Escalabilidade & Arquitetura Assíncrona (Redis Write-Behind + Worker)**:
