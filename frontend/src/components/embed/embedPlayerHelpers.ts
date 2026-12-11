@@ -52,6 +52,52 @@ export interface EmbedDimensionsConfig {
   isInsideIframe: boolean
 }
 
+/**
+ * Define a estratégia de preload do elemento <video> para equilibrar abertura instantânea e economia de banda no 4G:
+ * usa 'auto' quando há autoplay/Smart Autoplay ativo, e 'metadata' quando aguarda o clique manual do visitante.
+ */
+export function getVideoPreloadStrategy(video: Video | null): 'auto' | 'metadata' {
+  const hasSmartAutoplay = Boolean(video?.player_settings?.smart_autoplay?.enabled)
+  const hasDirectAutoplay = Boolean(video?.player_settings?.autoplay)
+  return hasSmartAutoplay || hasDirectAutoplay ? 'auto' : 'metadata'
+}
+
+/**
+ * Injeta <link rel="preconnect"> e <link rel="dns-prefetch"> no <head> para antecipar
+ * handshake TLS/DNS do CDN de vídeo/mídia externa sem duplicar tags.
+ */
+export function ensurePreconnectOrigin(mediaUrl?: string | null): string | null {
+  if (!mediaUrl || typeof window === 'undefined' || typeof document === 'undefined' || !document.head) {
+    return null
+  }
+  try {
+    const parsed = new URL(mediaUrl, window.location.origin)
+    if (!parsed.origin || (parsed.protocol !== 'http:' && parsed.protocol !== 'https:')) {
+      return null
+    }
+    if (parsed.origin === window.location.origin) {
+      return null
+    }
+    const existing = document.head.querySelector(`link[data-vturb-preconnect="${parsed.origin}"]`)
+    if (!existing) {
+      const preconnect = document.createElement('link')
+      preconnect.rel = 'preconnect'
+      preconnect.href = parsed.origin
+      preconnect.setAttribute('data-vturb-preconnect', parsed.origin)
+      document.head.appendChild(preconnect)
+
+      const dnsPrefetch = document.createElement('link')
+      dnsPrefetch.rel = 'dns-prefetch'
+      dnsPrefetch.href = parsed.origin
+      dnsPrefetch.setAttribute('data-vturb-dnsprefetch', parsed.origin)
+      document.head.appendChild(dnsPrefetch)
+    }
+    return parsed.origin
+  } catch {
+    return null
+  }
+}
+
 export function parseEmbedDimensions(video: Video | null): EmbedDimensionsConfig {
   const queryParams = typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : new URLSearchParams()
   const rawRatio = queryParams.get('ratio') || queryParams.get('aspect_ratio')

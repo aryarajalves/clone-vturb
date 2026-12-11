@@ -134,6 +134,7 @@ export function useEmbedPlayback({
     setIsMuted,
     setIsSmartAutoplaying,
     setShowDirectUnmuteBanner,
+    setCurrentTime,
     isPlayerVisible,
   })
 
@@ -160,6 +161,7 @@ export function useEmbedPlayback({
     if (current > 0.05 && !isVideoReady) setIsVideoReady(true)
     const isSmartMutedPreview =
       isSmartAutoplaying ||
+      showDirectUnmuteBanner ||
       Boolean(
         video.player_settings?.smart_autoplay?.enabled &&
           video.player_settings?.smart_autoplay?.mode !== 'direct' &&

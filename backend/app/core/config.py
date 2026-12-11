@@ -63,4 +63,7 @@ class Settings:
     BREVO_SENDER_EMAIL: str = os.getenv("BREVO_SENDER_EMAIL", "noreply@vturb.com")
     BREVO_SENDER_NAME: str = os.getenv("BREVO_SENDER_NAME", "Smart VSL")
 
+    # URL pública do painel (frontend), usada pelo MCP para montar links absolutos de convite e embed
+    PUBLIC_APP_URL: str = os.getenv("PUBLIC_APP_URL", "").strip().rstrip("/")
+
 settings = Settings()

@@ -308,6 +308,8 @@ export const VideoSmartAutoplayTab: React.FC<VideoSmartAutoplayTabProps> = ({
               onButtonTextChange={setButtonText}
               buttonColor={buttonColor}
               onButtonColorChange={setButtonColor}
+              restartOnUnmute={restartOnUnmute}
+              onRestartOnUnmuteChange={setRestartOnUnmute}
             />
           ) : (
             <SmartAutoplayCallForm

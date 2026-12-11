@@ -1,10 +1,12 @@
 import React from 'react'
-import { Video as VideoIcon, Users, Database, HelpCircle } from 'lucide-react'
+import { Video as VideoIcon, Users, Database, HelpCircle, Settings } from 'lucide-react'
 import type { User } from '../types/auth'
 
+export type SidebarTab = 'videos' | 'docs' | 'users' | 'backups' | 'settings'
+
 interface SidebarProps {
-  currentTab?: 'videos' | 'docs' | 'users' | 'backups'
-  onSelectTab?: (tab: 'videos' | 'docs' | 'users' | 'backups') => void
+  currentTab?: SidebarTab
+  onSelectTab?: (tab: SidebarTab) => void
   user?: User | null
 }
 
@@ -117,6 +119,35 @@ export const Sidebar: React.FC<SidebarProps> = ({
             <HelpCircle size={20} color={currentTab === 'docs' ? '#0284c7' : '#64748b'} />
             <span>Central de Ajuda</span>
           </button>
+
+          {/* Botão de Configuração (MCP) logo abaixo da Central de Ajuda, estritamente para SuperAdmin */}
+          {user?.is_super_admin && (
+            <button
+              type="button"
+              data-testid="nav-configuracao"
+              onClick={() => onSelectTab?.('settings')}
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: '0.75rem',
+                width: '100%',
+                padding: '0.85rem 1.15rem',
+                borderRadius: '12px',
+                border: 'none',
+                backgroundColor: currentTab === 'settings' ? '#e0f2fe' : 'transparent',
+                color: currentTab === 'settings' ? '#0284c7' : '#64748b',
+                fontWeight: currentTab === 'settings' ? 600 : 500,
+                fontSize: '0.95rem',
+                cursor: 'pointer',
+                textAlign: 'left',
+                boxShadow: currentTab === 'settings' ? '0 2px 4px rgba(2, 132, 199, 0.08)' : 'none',
+                transition: 'all 0.2s ease',
+              }}
+            >
+              <Settings size={20} color={currentTab === 'settings' ? '#0284c7' : '#64748b'} />
+              <span>Configuração</span>
+            </button>
+          )}
         </div>
 
         {/* Seção SEGURANÇA & ACESSO (visível apenas para Super Admin e Admin) */}

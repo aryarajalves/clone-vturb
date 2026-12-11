@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react'
-import { X, UserCheck, Shield, Mail, User, Loader2, KeyRound } from 'lucide-react'
+import { X, UserCheck, Shield, Mail, User, Phone, Loader2, KeyRound } from 'lucide-react'
 import type { User as UserType } from '../../types/auth'
 import { updateUser } from '../../services/api'
 
@@ -22,6 +22,7 @@ export const EditUserModal: React.FC<EditUserModalProps> = ({
 }) => {
   const [name, setName] = useState('')
   const [email, setEmail] = useState('')
+  const [phone, setPhone] = useState('')
   const [role, setRole] = useState<'admin' | 'user'>('user')
   const [loading, setLoading] = useState(false)
 
@@ -29,6 +30,7 @@ export const EditUserModal: React.FC<EditUserModalProps> = ({
     if (user) {
       setName(user.name || '')
       setEmail(user.email || '')
+      setPhone(user.phone || '')
       setRole(user.role === 'admin' ? 'admin' : 'user')
     }
   }, [user])
@@ -44,9 +46,10 @@ export const EditUserModal: React.FC<EditUserModalProps> = ({
 
     try {
       setLoading(true)
-      const payload: { name?: string; email?: string; role?: string } = {
+      const payload: { name?: string; email?: string; phone?: string; role?: string } = {
         name: name.trim(),
         email: email.trim(),
+        phone: phone.trim(),
         role: role,
       }
 
@@ -209,6 +212,42 @@ export const EditUserModal: React.FC<EditUserModalProps> = ({
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               placeholder="usuario@exemplo.com"
+              style={{
+                width: '100%',
+                boxSizing: 'border-box',
+                padding: '0.65rem 0.85rem',
+                borderRadius: '8px',
+                border: '1px solid #cbd5e1',
+                fontSize: '0.9rem',
+                color: '#0f172a',
+                outline: 'none',
+              }}
+            />
+          </div>
+
+          {/* Telefone (opcional) */}
+          <div style={{ marginBottom: '1.15rem' }}>
+            <label
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: '0.4rem',
+                fontSize: '0.825rem',
+                fontWeight: 600,
+                color: '#334155',
+                marginBottom: '0.45rem',
+              }}
+            >
+              <Phone size={14} color="#64748b" />
+              <span>Telefone (opcional)</span>
+            </label>
+            <input
+              type="tel"
+              data-testid="input-edit-user-phone"
+              value={phone}
+              onChange={(e) => setPhone(e.target.value)}
+              placeholder="Ex: (11) 99999-9999"
+              maxLength={50}
               style={{
                 width: '100%',
                 boxSizing: 'border-box',

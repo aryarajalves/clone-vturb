@@ -9,6 +9,8 @@ interface DirectAutoplayFormProps {
   onButtonTextChange: (btnText: string) => void
   buttonColor: string
   onButtonColorChange: (color: string) => void
+  restartOnUnmute?: boolean
+  onRestartOnUnmuteChange?: (restart: boolean) => void
 }
 
 export const DirectAutoplayForm: React.FC<DirectAutoplayFormProps> = ({
@@ -19,6 +21,8 @@ export const DirectAutoplayForm: React.FC<DirectAutoplayFormProps> = ({
   onButtonTextChange,
   buttonColor,
   onButtonColorChange,
+  restartOnUnmute = true,
+  onRestartOnUnmuteChange,
 }) => {
   return (
     <div data-testid="direct-autoplay-form" style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
@@ -95,6 +99,21 @@ export const DirectAutoplayForm: React.FC<DirectAutoplayFormProps> = ({
           />
           <span style={{ fontSize: '0.875rem', color: '#64748b' }}>{buttonColor}</span>
         </div>
+      </div>
+
+      <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem' }}>
+        <input
+          type="checkbox"
+          id="direct-restart-checkbox"
+          data-testid="direct-autoplay-restart-checkbox"
+          disabled={!enabled}
+          checked={restartOnUnmute}
+          onChange={(e) => onRestartOnUnmuteChange?.(e.target.checked)}
+          style={{ width: '16px', height: '16px', cursor: 'pointer' }}
+        />
+        <label htmlFor="direct-restart-checkbox" style={{ fontSize: '0.875rem', color: '#334155', cursor: 'pointer' }}>
+          Reiniciar vídeo do início ao clicar para ouvir
+        </label>
       </div>
     </div>
   )

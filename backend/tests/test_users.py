@@ -23,10 +23,14 @@ def test_list_users_includes_super_admin():
     headers = {"Authorization": f"Bearer {token}"}
     res = client.get("/users/", headers=headers)
     assert res.status_code == 200
-    users = res.json()
-    assert isinstance(users, list)
-    assert len(users) >= 1
+    body = res.json()
+    assert isinstance(body["items"], list)
+    assert body["total"] >= 1
+    assert body["page"] == 1
+    assert body["limit"] == 10
+    assert body["total_pages"] >= 1
 
+    users = body["items"]
     super_admins = [u for u in users if u["is_super_admin"] or u["role"] == "super_admin"]
     assert len(super_admins) == 1
     assert super_admins[0]["email"] == settings.SUPER_ADMIN_EMAIL.lower()
@@ -38,7 +42,7 @@ def test_super_admin_cannot_be_deleted():
 
     # Busca o super admin configurado
     users_res = client.get("/users/", headers=headers)
-    super_admin = next(u for u in users_res.json() if u["email"] == settings.SUPER_ADMIN_EMAIL.lower())
+    super_admin = next(u for u in users_res.json()["items"] if u["email"] == settings.SUPER_ADMIN_EMAIL.lower())
 
     # Tentativa de deletar o super admin deve retornar 400
     del_res = client.delete(f"/users/{super_admin['id']}", headers=headers)
@@ -276,7 +280,7 @@ def test_bulk_delete_users():
 
     # Tentar deletar super admin em lote deve ignorar o super admin
     users_res = client.get("/users/", headers=headers)
-    super_admin = next(u for u in users_res.json() if u["email"] == settings.SUPER_ADMIN_EMAIL.lower())
+    super_admin = next(u for u in users_res.json()["items"] if u["email"] == settings.SUPER_ADMIN_EMAIL.lower())
     super_bulk_res = client.post("/users/bulk-delete", headers=headers, json={"ids": [super_admin["id"]]})
     assert super_bulk_res.status_code == 200
     assert super_bulk_res.json()["deleted_count"] == 0
@@ -393,7 +397,7 @@ def test_admin_role_can_access_user_management():
     # Administrador consegue listar usuários com sucesso (200), mas NÃO vê a conta do Super Admin
     r_list = client.get("/users/", headers=headers)
     assert r_list.status_code == 200
-    users_returned = r_list.json()
+    users_returned = r_list.json()["items"]
     assert isinstance(users_returned, list)
     assert not any(u["email"] == settings.SUPER_ADMIN_EMAIL.lower() for u in users_returned)
     assert not any(u.get("is_super_admin") is True or u.get("role") == "super_admin" for u in users_returned)
@@ -401,13 +405,14 @@ def test_admin_role_can_access_user_management():
     # Administrador consegue listar convites (200)
     r_inv = client.get("/users/invites", headers=headers)
     assert r_inv.status_code == 200
+    assert "items" in r_inv.json()
 
 def test_super_admin_always_at_top_of_list():
     token = get_admin_token()
     headers = {"Authorization": f"Bearer {token}"}
     res = client.get("/users/", headers=headers)
     assert res.status_code == 200
-    users = res.json()
+    users = res.json()["items"]
     assert len(users) >= 1
 
     first_user = users[0]
@@ -461,7 +466,7 @@ def test_update_user_success_and_restrictions():
 
     # 4. Tentativa de editar o Super Admin deve ser rejeitada com 400
     users_res = client.get("/users/", headers=headers)
-    super_admin = users_res.json()[0]
+    super_admin = users_res.json()["items"][0]
     put_super = client.put(f"/users/{super_admin['id']}", headers=headers, json={
         "name": "Tentando Alterar Super"
     })
@@ -502,7 +507,7 @@ def test_trigger_password_reset_success_and_restrictions():
 
     # 3. Tentativa de redefinir senha do Super Admin deve retornar 400
     users_res = client.get("/users/", headers=headers)
-    super_admin = users_res.json()[0]
+    super_admin = users_res.json()["items"][0]
     res_super = client.post(f"/users/{super_admin['id']}/reset-password", headers=headers)
     assert res_super.status_code == 400
     assert "Não é permitido redefinir a senha do Super Admin" in res_super.json()["detail"]
@@ -599,4 +604,213 @@ def test_execute_password_reset_flow():
         "password": "AntigaSenha123!"
     })
     assert login_old.status_code == 401
+
+
+def test_create_user_manual_success_and_login():
+    token = get_admin_token()
+    headers = {"Authorization": f"Bearer {token}"}
+    ts = int(datetime.now().timestamp() * 1000)
+
+    # 1. Criação manual com telefone opcional preenchido e e-mail fictício (sem verificação de e-mail)
+    email_with_phone = f"manual_com_fone_{ts}@dominio-inexistente.local"
+    res = client.post("/users/", headers=headers, json={
+        "name": "Maria Manual",
+        "email": email_with_phone,
+        "phone": "(11) 98888-7777",
+        "password": "SenhaForte2026!@#",
+        "role": "admin",
+    })
+    assert res.status_code == 201
+    created = res.json()
+    assert created["name"] == "Maria Manual"
+    assert created["email"] == email_with_phone
+    assert created["phone"] == "(11) 98888-7777"
+    assert created["role"] == "admin"
+    assert created["is_super_admin"] is False
+
+    # Login funciona imediatamente sem verificação de e-mail
+    login_res = client.post("/auth/login", json={
+        "email": email_with_phone,
+        "password": "SenhaForte2026!@#",
+    })
+    assert login_res.status_code == 200
+    assert login_res.json()["user"]["phone"] == "(11) 98888-7777"
+
+    # 2. Criação manual sem telefone (opcional)
+    email_no_phone = f"manual_sem_fone_{ts}@dominio-inexistente.local"
+    res_no_phone = client.post("/users/", headers=headers, json={
+        "name": "João Sem Telefone",
+        "email": email_no_phone,
+        "password": "OutraSenha2026$%",
+        "role": "user",
+    })
+    assert res_no_phone.status_code == 201
+    created_no_phone = res_no_phone.json()
+    assert created_no_phone["phone"] is None
+    assert created_no_phone["role"] == "user"
+
+    # 3. Edição de telefone via PUT /users/{id}
+    put_phone = client.put(f"/users/{created_no_phone['id']}", headers=headers, json={
+        "phone": "(21) 97777-6666"
+    })
+    assert put_phone.status_code == 200
+    assert put_phone.json()["phone"] == "(21) 97777-6666"
+
+    # Limpeza
+    client.post("/users/bulk-delete", headers=headers, json={"ids": [created["id"], created_no_phone["id"]]})
+
+
+def test_create_user_manual_validations():
+    token = get_admin_token()
+    headers = {"Authorization": f"Bearer {token}"}
+    ts = int(datetime.now().timestamp() * 1000)
+
+    # Senha com menos de 12 caracteres
+    r_short = client.post("/users/", headers=headers, json={
+        "name": "Teste",
+        "email": f"short_{ts}@teste.com",
+        "password": "Ab1!short",
+        "role": "user",
+    })
+    assert r_short.status_code == 400
+    assert "12 caracteres" in r_short.json()["detail"]
+
+    # Senha sem maiúscula
+    r_upper = client.post("/users/", headers=headers, json={
+        "name": "Teste",
+        "email": f"upper_{ts}@teste.com",
+        "password": "semmaiuscula123!",
+        "role": "user",
+    })
+    assert r_upper.status_code == 400
+    assert "maiúscula" in r_upper.json()["detail"]
+
+    # Senha sem minúscula
+    r_lower = client.post("/users/", headers=headers, json={
+        "name": "Teste",
+        "email": f"lower_{ts}@teste.com",
+        "password": "SEMMINUSCULA123!",
+        "role": "user",
+    })
+    assert r_lower.status_code == 400
+    assert "minúscula" in r_lower.json()["detail"]
+
+    # Senha sem número
+    r_num = client.post("/users/", headers=headers, json={
+        "name": "Teste",
+        "email": f"num_{ts}@teste.com",
+        "password": "SemNumeroForte!!",
+        "role": "user",
+    })
+    assert r_num.status_code == 400
+    assert "número" in r_num.json()["detail"]
+
+    # Senha sem caractere especial
+    r_spec = client.post("/users/", headers=headers, json={
+        "name": "Teste",
+        "email": f"spec_{ts}@teste.com",
+        "password": "SemEspecial12345",
+        "role": "user",
+    })
+    assert r_spec.status_code == 400
+    assert "caractere especial" in r_spec.json()["detail"]
+
+    # Bloqueia role super_admin
+    r_super = client.post("/users/", headers=headers, json={
+        "name": "Tentativa Super",
+        "email": f"super_{ts}@teste.com",
+        "password": "SenhaForte2026!@#",
+        "role": "super_admin",
+    })
+    assert r_super.status_code == 400
+    assert "Super Admin" in r_super.json()["detail"]
+
+    # Bloqueia e-mail duplicado
+    r_dup = client.post("/users/", headers=headers, json={
+        "name": "Duplicado",
+        "email": settings.SUPER_ADMIN_EMAIL,
+        "password": "SenhaForte2026!@#",
+        "role": "user",
+    })
+    assert r_dup.status_code == 400
+    assert "já está cadastrado" in r_dup.json()["detail"]
+
+
+def test_users_and_invites_real_pagination():
+    token = get_admin_token()
+    headers = {"Authorization": f"Bearer {token}"}
+    ts = int(datetime.now().timestamp() * 1000)
+
+    # Cria 3 usuários e 3 convites extras para garantir paginação com limit=2
+    created_user_ids = []
+    created_invite_ids = []
+    for i in range(3):
+        u_res = client.post("/users/", headers=headers, json={
+            "name": f"Pag User {i}",
+            "email": f"pag_user_{ts}_{i}@teste.com",
+            "password": "SenhaForte2026!@#",
+            "role": "user",
+        })
+        assert u_res.status_code == 201
+        created_user_ids.append(u_res.json()["id"])
+
+        inv_res = client.post("/users/invites", headers=headers, json={
+            "role": "user",
+            "duration_hours": 24,
+        })
+        assert inv_res.status_code == 200
+        created_invite_ids.append(inv_res.json()["id"])
+
+    try:
+        # Página 1 e Página 2 de usuários com limit=2
+        p1 = client.get("/users/?page=1&limit=2", headers=headers)
+        assert p1.status_code == 200
+        d1 = p1.json()
+        assert d1["page"] == 1
+        assert d1["limit"] == 2
+        assert len(d1["items"]) == 2
+        assert d1["total"] >= 4
+        assert d1["total_pages"] >= 2
+        # Super Admin sempre em primeiro na página 1
+        assert d1["items"][0]["is_super_admin"] is True
+
+        p2 = client.get("/users/?page=2&limit=2", headers=headers)
+        assert p2.status_code == 200
+        d2 = p2.json()
+        assert d2["page"] == 2
+        assert len(d2["items"]) >= 1
+        # Sem interseção de IDs entre página 1 e página 2
+        ids_p1 = {u["id"] for u in d1["items"]}
+        ids_p2 = {u["id"] for u in d2["items"]}
+        assert ids_p1.isdisjoint(ids_p2)
+
+        # Filtro de role no WHERE
+        only_users = client.get("/users/?page=1&limit=10&role=user", headers=headers)
+        assert only_users.status_code == 200
+        assert all(u["role"] == "user" and not u["is_super_admin"] for u in only_users.json()["items"])
+
+        # Limite acima de 100 rejeitado (422)
+        assert client.get("/users/?limit=101", headers=headers).status_code == 422
+
+        # Paginação de convites com limit=2
+        ip1 = client.get("/users/invites?page=1&limit=2", headers=headers)
+        assert ip1.status_code == 200
+        id1 = ip1.json()
+        assert id1["page"] == 1
+        assert id1["limit"] == 2
+        assert len(id1["items"]) == 2
+        assert id1["total"] >= 3
+        assert id1["total_pages"] >= 2
+
+        ip2 = client.get("/users/invites?page=2&limit=2", headers=headers)
+        assert ip2.status_code == 200
+        id2 = ip2.json()
+        assert {i["id"] for i in id1["items"]}.isdisjoint({i["id"] for i in id2["items"]})
+
+        # Limite acima de 100 em convites rejeitado (422)
+        assert client.get("/users/invites?limit=101", headers=headers).status_code == 422
+    finally:
+        client.post("/users/bulk-delete", headers=headers, json={"ids": created_user_ids})
+        client.post("/users/invites/bulk-delete", headers=headers, json={"ids": created_invite_ids})
+
 

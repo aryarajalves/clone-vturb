@@ -32,3 +32,5 @@ pyjwt>=2.8.0
 redis>=5.0.0
 # Rate limiting de requisições na API FastAPI com suporte a memória ou Redis
 slowapi>=0.1.9
+# SDK oficial do Model Context Protocol (servidor MCP em /mcp via Streamable HTTP para agentes de IA)
+mcp>=2.3.0,<3

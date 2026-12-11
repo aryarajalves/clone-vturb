@@ -1,5 +1,6 @@
 import React, { useState, useRef } from 'react'
-import { UploadCloud, Link2, Loader2, CheckCircle2, Video as VideoIcon } from 'lucide-react'
+import { UploadCloud, Link2, Loader2, CheckCircle2, Video as VideoIcon, AlertTriangle, Zap } from 'lucide-react'
+import { checkMp4Faststart, type FaststartStatus } from '../../utils/mp4Faststart'
 
 interface VideoSourceSectionProps {
   videoMode: 'upload' | 'url'
@@ -7,6 +8,7 @@ interface VideoSourceSectionProps {
   videoUrl: string
   setVideoUrl: (url: string) => void
   videoFileName: string | null
+  hasPendingFile?: boolean
   videoUploading: boolean
   videoProgress: number
   onUploadFile: (file: File) => void
@@ -18,19 +20,29 @@ export const VideoSourceSection: React.FC<VideoSourceSectionProps> = ({
   videoUrl,
   setVideoUrl,
   videoFileName,
+  hasPendingFile = false,
   videoUploading,
   videoProgress,
   onUploadFile,
 }) => {
   const [isDraggingVideo, setIsDraggingVideo] = useState(false)
+  const [faststartStatus, setFaststartStatus] = useState<FaststartStatus | null>(null)
   const videoInputRef = useRef<HTMLInputElement | null>(null)
+
+  const handleSelectFile = (file: File) => {
+    setFaststartStatus(null)
+    checkMp4Faststart(file)
+      .then(setFaststartStatus)
+      .catch(() => setFaststartStatus(null))
+    onUploadFile(file)
+  }
 
   const handleDropVideo = (e: React.DragEvent) => {
     e.preventDefault()
     setIsDraggingVideo(false)
     const file = e.dataTransfer.files?.[0]
     if (file) {
-      onUploadFile(file)
+      handleSelectFile(file)
     }
   }
 
@@ -96,7 +108,7 @@ export const VideoSourceSection: React.FC<VideoSourceSectionProps> = ({
             data-testid="create-video-file-input"
             onChange={(e) => {
               const file = e.target.files?.[0]
-              if (file) onUploadFile(file)
+              if (file) handleSelectFile(file)
             }}
           />
           <div
@@ -128,7 +140,7 @@ export const VideoSourceSection: React.FC<VideoSourceSectionProps> = ({
                   <div style={{ width: `${videoProgress}%`, height: '100%', background: '#ef4444', transition: 'width 0.3s' }} />
                 </div>
               </div>
-            ) : videoUrl ? (
+            ) : videoUrl || hasPendingFile ? (
               <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
                 <div style={{ width: '48px', height: '48px', borderRadius: '50%', background: '#ecfdf5', color: '#10b981', display: 'flex', alignItems: 'center', justifyContent: 'center', marginBottom: '0.75rem' }}>
                   <CheckCircle2 size={26} />
@@ -137,7 +149,9 @@ export const VideoSourceSection: React.FC<VideoSourceSectionProps> = ({
                   {videoFileName || 'Vídeo carregado'}
                 </span>
                 <span style={{ fontSize: '0.8rem', color: '#64748b', marginTop: '0.25rem' }}>
-                  Clique para substituir o arquivo
+                  {hasPendingFile && !videoUrl
+                    ? 'Pronto! O upload continuará em segundo plano ao criar o vídeo.'
+                    : 'Clique para substituir o arquivo'}
                 </span>
               </div>
             ) : (
@@ -154,6 +168,67 @@ export const VideoSourceSection: React.FC<VideoSourceSectionProps> = ({
               </div>
             )}
           </div>
+
+          {faststartStatus === 'optimized' && (
+            <div
+              data-testid="faststart-status-optimized"
+              style={{
+                marginTop: '0.75rem',
+                padding: '0.65rem 0.9rem',
+                borderRadius: '8px',
+                background: '#ecfdf5',
+                border: '1px solid #a7f3d0',
+                color: '#065f46',
+                fontSize: '0.82rem',
+                display: 'flex',
+                alignItems: 'center',
+                gap: '0.5rem',
+              }}
+            >
+              <Zap size={15} color="#059669" style={{ flexShrink: 0 }} />
+              <span>
+                <strong>Fast Start detectado:</strong> índice (moov) no início do MP4 — abertura rápida garantida no 4G.
+              </span>
+            </div>
+          )}
+
+          {faststartStatus === 'not_optimized' && (
+            <div
+              data-testid="faststart-status-warning"
+              style={{
+                marginTop: '0.75rem',
+                padding: '0.75rem 0.95rem',
+                borderRadius: '8px',
+                background: '#fffbeb',
+                border: '1px solid #fde68a',
+                color: '#92400e',
+                fontSize: '0.82rem',
+                lineHeight: 1.45,
+                display: 'flex',
+                alignItems: 'flex-start',
+                gap: '0.6rem',
+              }}
+            >
+              <AlertTriangle size={16} color="#d97706" style={{ flexShrink: 0, marginTop: '2px' }} />
+              <div>
+                <div>
+                  <strong>MP4 sem Fast Start detectado:</strong> o índice do vídeo (moov) está no final do arquivo e pode atrasar em 2–5s o início no 4G.
+                </div>
+                <div style={{ marginTop: '0.3rem', color: '#78350f' }}>
+                  Exporte com <strong>Web Optimized / Fast Start</strong> ou execute:{' '}
+                  <code style={{ background: 'rgba(180, 83, 9, 0.1)', padding: '1px 5px', borderRadius: '4px' }}>
+                    ffmpeg -i video.mp4 -c copy -movflags +faststart saida.mp4
+                  </code>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {faststartStatus === null && !videoUrl && (
+            <div style={{ marginTop: '0.55rem', fontSize: '0.78rem', color: '#64748b' }}>
+              Dica de performance: para abertura instantânea no 4G, exporte vídeos MP4 com <strong>Fast Start / Web Optimized</strong>.
+            </div>
+          )}
         </div>
       ) : (
         <input

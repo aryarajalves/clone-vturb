@@ -11,6 +11,7 @@ interface UseAutoplayProps {
   setIsMuted: (val: boolean) => void
   setIsSmartAutoplaying: (val: boolean) => void
   setShowDirectUnmuteBanner: (val: boolean) => void
+  setCurrentTime?: (time: number) => void
   isPlayerVisible?: boolean
 }
 
@@ -23,6 +24,7 @@ export function useAutoplay({
   setIsMuted,
   setIsSmartAutoplaying,
   setShowDirectUnmuteBanner,
+  setCurrentTime,
   isPlayerVisible = true,
 }: UseAutoplayProps) {
   const playSentRef = useRef(false)
@@ -59,15 +61,23 @@ export function useAutoplay({
                   videoRef.current.play().then(() => setIsPlaying(true)).catch(() => {})
 
                   const unlockAudio = () => {
-                    if (videoRef.current) {
-                      if (smart.restart_on_unmute !== false) {
-                        videoRef.current.currentTime = 0
-                      }
-                      videoRef.current.muted = false
-                      videoRef.current.volume = 1.0
-                      setIsMuted(false)
-                      setShowDirectUnmuteBanner(false)
+                    if (!videoRef.current) {
+                      cleanupListeners()
+                      return
                     }
+                    if (!videoRef.current.muted) {
+                      setShowDirectUnmuteBanner(false)
+                      cleanupListeners()
+                      return
+                    }
+                    if (smart.restart_on_unmute !== false) {
+                      videoRef.current.currentTime = 0
+                      setCurrentTime?.(0)
+                    }
+                    videoRef.current.muted = false
+                    videoRef.current.volume = 1.0
+                    setIsMuted(false)
+                    setShowDirectUnmuteBanner(false)
                     if (!playSentRef.current) {
                       playSentRef.current = true
                       sendTelemetryEvent(videoId, { event_type: 'play', session_id: visitorId })

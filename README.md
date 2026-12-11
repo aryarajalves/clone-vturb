@@ -67,8 +67,9 @@ Plataforma completa de alta performance para hospedagem, gerenciamento e reprodu
 - **Acesso para Super Admin e Administrador**: O botão "Gestão de Usuário" na barra lateral e o acesso ao painel estão disponíveis tanto para o **Super Admin** oficial quanto para usuários com perfil **Admin**. Usuários comuns (`role: 'user'`) têm o acesso bloqueado com `HTTP 403 Forbidden`.
 - **Ocultação da Conta do Super Admin para Administradores**: Administradores comuns gerenciam a equipe normalmente, mas a conta do Super Admin oficial é completamente oculta da listagem e dos filtros para garantir discrição e soberania administrativa.
 - **Ações de Conta do Administrador**: Na conta do próprio Administrador logado, os botões de **Redefinir Senha (🔑)** e **Editar (✏️)** ficam totalmente acessíveis, enquanto o botão de exclusão permanece bloqueado para evitar auto-remoção acidental.
-- **Edição de Usuários e Redefinição Administrativa**: Modal para edição rápida de nome e e-mail de usuários cadastrados, além de botão para disparo de redefinição de senha com modal de confirmação.
-- **Abas Dedicadas com Contadores**: Separação clara entre **"Usuários Ativos"** e **"Convites Gerados"**, cada uma com contadores numéricos dinâmicos em tempo real.
+- **Criação Manual de Usuários**: Botão **"Criar Usuário"** (à esquerda de "Criar Convite") que abre modal centralizado para cadastrar contas ativas diretamente com nome, e-mail (sem necessidade de envio/verificação por e-mail), telefone opcional, função (`Usuário` ou `Admin`) e senha forte (mínimo 12 caracteres, maiúscula, minúscula, número e caractere especial).
+- **Edição de Usuários e Redefinição Administrativa**: Modal para edição rápida de nome, e-mail, telefone (opcional) e função de usuários cadastrados, além de botão para disparo de redefinição de senha com modal de confirmação.
+- **Abas Dedicadas com Contadores e Paginação Real**: Separação clara entre **"Usuários Ativos"** e **"Convites Gerados"**, com paginação real no banco de dados (padrão 10 por página, seletor `10 / 20 / 50`, barra sempre visível e filtro de função no `WHERE`).
 - **SuperAdmin Oficial Único**: Protegido e vinculado estritamente ao e-mail definido em `SUPER_ADMIN_EMAIL` na `.env`, exibido na lista com badge exclusivo `SUPERADMIN` e proteção contra exclusão via interface e backend (`HTTP 400`). Demais cadastros são automaticamente normalizados como administradores ou usuários padrão.
 - **Geração de Convites Personalizados**: Modal para criação de convites com perfil restrito a **Admin** ou **Usuário** (sem criação de convites para SuperAdmin) e tempo de expiração customizável (`1h`, `6h`, `24h`, `48h`, `7 dias`).
 - **Exclusão de Convites com Confirmação**: Botão de exclusão (lixeira) para remover convites obsoletos, com popup centralizado de confirmação à prova de cliques acidentais.
@@ -95,6 +96,14 @@ Plataforma completa de alta performance para hospedagem, gerenciamento e reprodu
   3. **Importar Backup Externo**:
      - Área interativa de drag & drop para upload de arquivos `.dump`, `.dump.gz`, `.sql` e `.tar` externos diretamente para o Backblaze B2.
 - **Persistência Completa de Navegação (F5)**: Ao recarregar a página (F5), a aplicação restaura exatamente a última tela e subaba acessada pelo usuário através de sincronização com `localStorage`.
+
+### 🤖 Configuração & Servidor MCP (Assistentes de IA)
+- **Acesso Exclusivo do Super Admin**: Botão **"Configuração"** logo abaixo da Central de Ajuda, visível apenas para o Super Admin (rotas `/settings/mcp/*` retornam 403 para os demais).
+- **Servidor MCP em `/mcp`** (Streamable HTTP, stateless) montado no próprio backend FastAPI. Autenticação por cabeçalho `Authorization: Bearer svsl_...`.
+- **Tokens com Escopos**: geração com nome, validade opcional e escopos (`videos:read`, `videos:write`, `videos:delete`, `metrics:read`, `leads:read`, `users:read`, `users:invite`). O token só aparece uma vez; o banco guarda apenas o hash SHA-256. Revogação imediata e registro de último uso.
+- **Ferramentas expostas**: `listar_videos`, `ver_video`, `criar_video`, `atualizar_video`, `gerar_link_upload`, `gerar_codigo_embed`, `excluir_video`, `metricas_do_video`, `listar_contatos_da_vsl`, `listar_usuarios` e `criar_convite`. Backups e restauração não são expostos.
+- **Configuração no OpenBot**: Nome `SmartVSL`, URL `<URL da API>/mcp`, transporte Streamable HTTP, cabeçalho `Authorization` = `Bearer <token>`; OAuth em branco.
+- **Variável `PUBLIC_APP_URL`** (recomendada): URL pública do painel/player, usada para montar links completos de embed e de convite.
 
 ---
 
@@ -129,6 +138,7 @@ clone-vturb/
 │   │   ├── models/                 # Modelos relacionais SQLAlchemy
 │   │   ├── schemas/                # Schemas de validação Pydantic
 │   │   ├── services/               # Camada de serviços e regras de negócio
+│   │   ├── mcp_server/             # Servidor MCP (/mcp): auth Bearer, escopos e ferramentas
 │   │   └── main.py                 # Ponto de entrada FastAPI com Exception Handler Global
 │   ├── tests/                      # Suíte de testes unitários Pytest
 │   ├── pytest.ini
@@ -136,6 +146,7 @@ clone-vturb/
 └── frontend/                       # Frontend React (Vite + TypeScript)
     ├── src/
     │   ├── components/             # Componentes modulares, player e abas de vídeo
+    │   │   └── settings/           # Página Configuração (conexão MCP e tokens de acesso)
     │   ├── services/               # Cliente HTTP e integração com a API
     │   ├── types/                  # Definições de tipos TypeScript
     │   ├── tests/                  # Suíte de testes unitários Vitest

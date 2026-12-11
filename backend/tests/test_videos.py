@@ -607,3 +607,39 @@ def test_cta_metric_and_duration_update():
 
     # Limpeza
     client.delete(f"/videos/{video_id}")
+
+
+def test_create_video_with_empty_url_for_background_upload_and_update():
+    """Permite criar o vídeo instantaneamente com video_url vazia e atualizar depois que o upload em segundo plano concluir."""
+    create_res = client.post(
+        "/videos/",
+        json={
+            "title": "VSL Upload Segundo Plano",
+            "video_url": "",
+            "duration": 95.0,
+            "player_settings": {
+                "primary_color": "#4f46e5",
+                "autoplay": True,
+                "show_controls": True,
+                "cta_enabled": False,
+                "cta_time": 0,
+                "cta_text": "Comprar Agora",
+                "cta_link": "https://checkout.exemplo.com",
+            },
+        },
+    )
+    assert create_res.status_code == 201
+    created = create_res.json()
+    video_id = created["id"]
+    assert created["video_url"] == ""
+    assert created["title"] == "VSL Upload Segundo Plano"
+
+    try:
+        update_res = client.put(
+            f"/videos/{video_id}",
+            json={"video_url": "https://cdn.exemplo.com/vsl-final.mp4"},
+        )
+        assert update_res.status_code == 200
+        assert update_res.json()["video_url"] == "https://cdn.exemplo.com/vsl-final.mp4"
+    finally:
+        client.delete(f"/videos/{video_id}")

@@ -240,7 +240,7 @@ def bulk_delete_videos(
 
 
 @router.get("/{video_id}", response_model=VideoResponse)
-@limiter.limit("120/minute")
+@limiter.limit("600/minute")
 def get_video(request: Request, video_id: str, response: Response, db: Session = Depends(get_db)):
     ttl = embed_video_cache.default_ttl_seconds
     cached = embed_video_cache.get(video_id)
@@ -604,7 +604,7 @@ def get_video_leads(
 
 
 @router.post("/{video_id}/events", status_code=status.HTTP_201_CREATED)
-@limiter.limit("120/minute")
+@limiter.limit("1000/minute")
 def track_event(request: Request, video_id: str, event: AnalyticsEventCreate, db: Session = Depends(get_db)):
     video = _get_video_meta_cached(db, video_id)
 

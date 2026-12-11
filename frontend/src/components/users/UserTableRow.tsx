@@ -8,6 +8,7 @@ import {
   Shield,
   ShieldAlert,
   KeyRound,
+  Phone,
 } from 'lucide-react'
 import type { User } from '../../types/auth'
 
@@ -154,6 +155,21 @@ export const UserTableRow: React.FC<UserTableRowProps> = ({
             )}
           </div>
         </div>
+      </td>
+
+      {/* Telefone */}
+      <td
+        data-testid={`user-phone-${user.id}`}
+        style={{ padding: '0.9rem 1.25rem', color: user.phone ? '#334155' : '#94a3b8', fontSize: '0.85rem' }}
+      >
+        {user.phone ? (
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }}>
+            <Phone size={13} color="#64748b" />
+            <span>{user.phone}</span>
+          </span>
+        ) : (
+          '—'
+        )}
       </td>
 
       {/* Função / Role Badge */}

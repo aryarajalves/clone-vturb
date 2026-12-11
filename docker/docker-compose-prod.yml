@@ -5,7 +5,7 @@ services:
   # Backend API (FastAPI + SQLAlchemy + Uvicorn Multi-Workers)
   # ============================================================================
   backend:
-    image: ${BACKEND_IMAGE:-aryalvesfernandes/clone-vturb:backend-1.1.4}
+    image: ${BACKEND_IMAGE:-aryalvesfernandes/clone-vturb:backend-1.1.5}
     build:
       context: ..
       dockerfile: docker/backend/Dockerfile.prod
@@ -40,6 +40,7 @@ services:
       - TELEMETRY_FLUSH_BATCH_SIZE=${TELEMETRY_FLUSH_BATCH_SIZE:-500}
       - METRICS_CACHE_TTL_SECONDS=${METRICS_CACHE_TTL_SECONDS:-30}
       - API_SECRET_KEY=${API_SECRET_KEY:-}
+      - PUBLIC_APP_URL=${PUBLIC_APP_URL:-}
       - RATE_LIMIT_ENABLED=${RATE_LIMIT_ENABLED:-true}
     volumes:
       - backend_uploads:/app/static/uploads
@@ -74,7 +75,7 @@ services:
   # Frontend SPA (React + Vite + Nginx Alpine)
   # ============================================================================
   frontend:
-    image: ${FRONTEND_IMAGE:-aryalvesfernandes/clone-vturb:frontend-1.1.4}
+    image: ${FRONTEND_IMAGE:-aryalvesfernandes/clone-vturb:frontend-1.1.5}
     build:
       context: ..
       dockerfile: docker/frontend/Dockerfile.prod
@@ -111,6 +112,7 @@ services:
       - TELEMETRY_FLUSH_BATCH_SIZE=${TELEMETRY_FLUSH_BATCH_SIZE:-500}
       - METRICS_CACHE_TTL_SECONDS=${METRICS_CACHE_TTL_SECONDS:-30}
       - API_SECRET_KEY=${API_SECRET_KEY:-}
+      - PUBLIC_APP_URL=${PUBLIC_APP_URL:-}
       - RATE_LIMIT_ENABLED=${RATE_LIMIT_ENABLED:-true}
     deploy:
       mode: replicated
@@ -137,7 +139,7 @@ services:
   # Worker Dedicado (Flush Redis -> PostgreSQL + Rotinas em Background)
   # ============================================================================
   worker:
-    image: ${BACKEND_IMAGE:-aryalvesfernandes/clone-vturb:backend-1.1.4}
+    image: ${BACKEND_IMAGE:-aryalvesfernandes/clone-vturb:backend-1.1.5}
     build:
       context: ..
       dockerfile: docker/backend/Dockerfile.prod
@@ -173,7 +175,14 @@ services:
       - TELEMETRY_FLUSH_BATCH_SIZE=${TELEMETRY_FLUSH_BATCH_SIZE:-500}
       - METRICS_CACHE_TTL_SECONDS=${METRICS_CACHE_TTL_SECONDS:-30}
       - API_SECRET_KEY=${API_SECRET_KEY:-}
+      - PUBLIC_APP_URL=${PUBLIC_APP_URL:-}
       - RATE_LIMIT_ENABLED=${RATE_LIMIT_ENABLED:-true}
+    healthcheck:
+      test: ["CMD", "python", "-m", "app.worker", "--healthcheck"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
     deploy:
       mode: replicated
       replicas: 1

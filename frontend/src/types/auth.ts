@@ -4,9 +4,26 @@ export interface User {
   id: string
   email: string
   name?: string
+  phone?: string | null
   role: UserRole
   is_super_admin: boolean
   created_at: string
+}
+
+export interface CreateUserPayload {
+  name: string
+  email: string
+  phone?: string
+  password: string
+  role: 'admin' | 'user'
+}
+
+export interface PaginatedResponse<T> {
+  items: T[]
+  total: number
+  page: number
+  limit: number
+  total_pages: number
 }
 
 export interface LoginResponse {

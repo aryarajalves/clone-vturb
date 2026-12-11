@@ -168,6 +168,9 @@ describe('EmbedPlayer Custom Controls and Visual Options', () => {
 
     const volumeSlider = screen.getByTestId('embed-volume-slider') as HTMLInputElement
     expect(volumeSlider).toBeInTheDocument()
+    expect(volumeSlider.style.writingMode).toBe('vertical-lr')
+    expect(volumeSlider.style.direction).toBe('rtl')
+    expect(volumeSlider.style.webkitAppearance).not.toBe('slider-vertical')
 
     // Ajusta o volume para 0.4 (40%)
     fireEvent.change(volumeSlider, { target: { value: '0.4' } })

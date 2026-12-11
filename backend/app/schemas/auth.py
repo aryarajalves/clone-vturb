@@ -1,6 +1,6 @@
 from typing import Optional
 from datetime import datetime
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 class LoginRequest(BaseModel):
     email: str
@@ -11,9 +11,24 @@ class UserResponse(BaseModel):
     id: str
     email: str
     name: Optional[str] = None
+    phone: Optional[str] = None
     role: str = "user"
     is_super_admin: bool
     created_at: Optional[datetime] = None
+
+class CreateUserRequest(BaseModel):
+    name: str = Field(..., min_length=1, max_length=255)
+    email: str = Field(..., min_length=3, max_length=255)
+    phone: Optional[str] = Field(default=None, max_length=50)
+    password: str = Field(..., max_length=128)
+    role: str = Field(default="user", max_length=50)
+
+class PaginatedUsersResponse(BaseModel):
+    items: list[UserResponse]
+    total: int
+    page: int
+    limit: int
+    total_pages: int
 
 class TokenResponse(BaseModel):
     access_token: str
@@ -34,6 +49,13 @@ class InviteResponse(BaseModel):
     used_by_email: Optional[str] = None
     created_at: Optional[datetime] = None
     invite_url: Optional[str] = None
+
+class PaginatedInvitesResponse(BaseModel):
+    items: list[InviteResponse]
+    total: int
+    page: int
+    limit: int
+    total_pages: int
 
 class InviteValidateResponse(BaseModel):
     valid: bool
@@ -64,10 +86,11 @@ class BulkDeleteResponse(BaseModel):
     deleted_ids: list[str]
 
 class UpdateUserRequest(BaseModel):
-    name: Optional[str] = None
-    email: Optional[str] = None
-    role: Optional[str] = None  # "admin" ou "user"
-    password: Optional[str] = None
+    name: Optional[str] = Field(default=None, max_length=255)
+    email: Optional[str] = Field(default=None, max_length=255)
+    phone: Optional[str] = Field(default=None, max_length=50)
+    role: Optional[str] = Field(default=None, max_length=50)  # "admin" ou "user"
+    password: Optional[str] = Field(default=None, max_length=128)
 
 class ResetPasswordTriggerResponse(BaseModel):
     success: bool

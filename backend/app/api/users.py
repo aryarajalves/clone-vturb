@@ -1,25 +1,35 @@
-import secrets
 import logging
-from datetime import datetime, timezone, timedelta
-from typing import List
-from fastapi import APIRouter, Depends, HTTPException, status
+import math
+import re
+import secrets
+from datetime import datetime, timedelta, timezone
+from typing import Optional
+
+from fastapi import APIRouter, Depends, HTTPException, Query, status
+from sqlalchemy import case, func, or_
 from sqlalchemy.orm import Session
 
+from app.api.auth import validate_strong_password
+from app.api.deps import get_current_user
 from app.core.config import settings
 from app.core.database import get_db
-from app.api.deps import get_current_user
 from app.core.security import hash_password
-from app.models.user import User, UserInvite, PasswordResetToken
+from app.models.user import PasswordResetToken, User, UserInvite
 from app.schemas.auth import (
-    UserResponse,
-    CreateInviteRequest,
-    InviteResponse,
     BulkDeleteRequest,
     BulkDeleteResponse,
-    UpdateUserRequest,
+    CreateInviteRequest,
+    CreateUserRequest,
+    InviteResponse,
+    PaginatedInvitesResponse,
+    PaginatedUsersResponse,
     ResetPasswordTriggerResponse,
+    UpdateUserRequest,
+    UserResponse,
 )
 from app.services.brevo import send_password_reset_email
+
+EMAIL_REGEX = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 
 logger = logging.getLogger("projetovturb.users")
 router = APIRouter(prefix="/users", tags=["Gestão de Usuários"])
@@ -57,42 +67,139 @@ def require_super_admin(current_user: User = Depends(get_current_user)) -> User:
     return current_user
 
 
-@router.get("/", response_model=List[UserResponse])
-def list_users(
+@router.post("/", response_model=UserResponse, status_code=status.HTTP_201_CREATED)
+def create_user_manual(
+    payload: CreateUserRequest,
     db: Session = Depends(get_db),
     current_user: User = Depends(require_super_admin)
 ):
-    """Lista todos os usuários cadastrados no sistema, garantindo um único SuperAdmin oficial sempre no topo."""
-    users = db.query(User).order_by(User.created_at.desc()).all()
+    """Cria manualmente um novo usuário já ativo na plataforma, sem envio de convite ou verificação por e-mail."""
+    name_clean = payload.name.strip()
+    if not name_clean:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="O nome do usuário é obrigatório."
+        )
+
+    email_clean = payload.email.strip().lower()
+    if not EMAIL_REGEX.match(email_clean):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Informe um endereço de e-mail válido."
+        )
+
+    role_clean = payload.role.strip().lower()
+    if role_clean == "super_admin":
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Não é permitido criar uma conta com a função Super Admin."
+        )
+    if role_clean not in ["admin", "user"]:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Função inválida. Escolha entre 'admin' ou 'user'."
+        )
+
+    validate_strong_password(payload.password)
+
+    existing = db.query(User).filter(func.lower(User.email) == email_clean).first()
+    if existing:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Este endereço de e-mail já está cadastrado na plataforma."
+        )
+
+    phone_clean = payload.phone.strip() if payload.phone else None
+    if phone_clean == "":
+        phone_clean = None
+
+    new_user = User(
+        name=name_clean,
+        email=email_clean,
+        phone=phone_clean,
+        password_hash=hash_password(payload.password),
+        role=role_clean,
+        is_super_admin=False,
+    )
+    db.add(new_user)
+    db.commit()
+    db.refresh(new_user)
+
+    logger.info(
+        f"Usuário criado manualmente com sucesso: {new_user.email} (role={new_user.role}) por {current_user.email}"
+    )
+    return new_user
+
+
+@router.get("/", response_model=PaginatedUsersResponse)
+def list_users(
+    page: int = Query(1, ge=1, description="Página atual (mínimo 1)"),
+    limit: int = Query(10, ge=1, le=100, description="Itens por página (máximo 100)"),
+    role: Optional[str] = Query(default=None, description="Filtro de função: all, super_admin, admin, user"),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_super_admin)
+):
+    """Lista usuários cadastrados com paginação real no banco, mantendo o Super Admin oficial sempre no topo."""
     official_email = settings.SUPER_ADMIN_EMAIL.strip().lower()
-
-    super_admin_user = None
-    common_users = []
-
-    for u in users:
-        if u.email.strip().lower() == official_email:
-            u.role = "super_admin"
-            u.is_super_admin = True
-            if not u.name:
-                u.name = "Super Admin"
-            super_admin_user = u
-        else:
-            common_users.append(u)
-
     is_requester_super_admin = (
         bool(current_user.is_super_admin) or
         current_user.role == "super_admin" or
         current_user.email.strip().lower() == official_email
     )
 
-    # SuperAdmin visualiza todos os usuários com ele próprio no topo.
-    # Administradores não visualizam a conta do Super Admin na listagem.
-    if is_requester_super_admin:
-        if super_admin_user:
-            return [super_admin_user] + common_users
-        return common_users
+    is_super_expr = or_(
+        User.is_super_admin.is_(True),
+        User.role == "super_admin",
+        func.lower(User.email) == official_email,
+    )
 
-    return common_users
+    query = db.query(User)
+
+    # Administradores comuns nunca visualizam a conta do Super Admin
+    if not is_requester_super_admin:
+        query = query.filter(~is_super_expr)
+
+    # Filtro de função no WHERE com whitelist estrita
+    if role is not None and role.strip() != "":
+        role_clean = role.strip().lower()
+        if role_clean not in ("all", "super_admin", "admin", "user"):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Filtro de função inválido. Use 'all', 'super_admin', 'admin' ou 'user'."
+            )
+        if role_clean == "super_admin":
+            query = query.filter(is_super_expr)
+        elif role_clean in ("admin", "user"):
+            query = query.filter(User.role == role_clean, ~is_super_expr)
+
+    total = query.count()
+    total_pages = max(1, math.ceil(total / limit)) if total > 0 else 1
+
+    super_admin_first = case((is_super_expr, 0), else_=1)
+    users = (
+        query.order_by(super_admin_first.asc(), User.created_at.desc(), User.id.asc())
+        .offset((page - 1) * limit)
+        .limit(limit)
+        .all()
+    )
+
+    items = []
+    for u in users:
+        resp = UserResponse.model_validate(u)
+        if u.email.strip().lower() == official_email:
+            resp.role = "super_admin"
+            resp.is_super_admin = True
+            if not resp.name:
+                resp.name = "Super Admin"
+        items.append(resp)
+
+    return PaginatedUsersResponse(
+        items=items,
+        total=total,
+        page=page,
+        limit=limit,
+        total_pages=total_pages,
+    )
 
 @router.put("/{user_id}", response_model=UserResponse)
 def update_user(
@@ -133,6 +240,9 @@ def update_user(
 
     if payload.name is not None:
         user.name = payload.name.strip() or None
+
+    if payload.phone is not None:
+        user.phone = payload.phone.strip() or None
 
     if payload.email is not None:
         email_clean = payload.email.strip().lower()
@@ -283,19 +393,37 @@ def create_invite(
     response.invite_url = f"/invite/{token}"
     return response
 
-@router.get("/invites", response_model=List[InviteResponse])
+@router.get("/invites", response_model=PaginatedInvitesResponse)
 def list_invites(
+    page: int = Query(1, ge=1, description="Página atual (mínimo 1)"),
+    limit: int = Query(10, ge=1, le=100, description="Itens por página (máximo 100)"),
     db: Session = Depends(get_db),
     current_user: User = Depends(require_super_admin)
 ):
-    """Lista todos os convites gerados e seus status."""
-    invites = db.query(UserInvite).order_by(UserInvite.created_at.desc()).all()
+    """Lista os convites gerados com paginação real no banco."""
+    query = db.query(UserInvite)
+    total = query.count()
+    total_pages = max(1, math.ceil(total / limit)) if total > 0 else 1
+
+    invites = (
+        query.order_by(UserInvite.created_at.desc(), UserInvite.id.asc())
+        .offset((page - 1) * limit)
+        .limit(limit)
+        .all()
+    )
     results = []
     for inv in invites:
         item = InviteResponse.model_validate(inv)
         item.invite_url = f"/invite/{inv.token}"
         results.append(item)
-    return results
+
+    return PaginatedInvitesResponse(
+        items=results,
+        total=total,
+        page=page,
+        limit=limit,
+        total_pages=total_pages,
+    )
 
 @router.delete("/invites/{invite_id}")
 def delete_invite(

@@ -65,3 +65,11 @@ def test_standalone_pgbouncer_stack_exists_and_is_multi_app_ready():
     assert "network_swarm_public" in compose_content
     assert "PGBOUNCER_DB_NAME=*" in env_content
     assert "PGBOUNCER_POOL_MODE=transaction" in env_content
+
+
+def test_nginx_conf_uses_short_swr_cache_for_env_config_js():
+    nginx_conf = PROJECT_ROOT / "docker" / "frontend" / "nginx.conf"
+    content = nginx_conf.read_text(encoding="utf-8")
+
+    assert "location = /env-config.js" in content
+    assert 'Cache-Control "public, max-age=3600, stale-while-revalidate=86400"' in content

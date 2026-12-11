@@ -108,7 +108,7 @@ class PlayerSettings(BaseModel):
 
 class VideoCreate(BaseModel):
     title: str = Field(..., min_length=1, max_length=255)
-    video_url: str = Field(..., min_length=1, max_length=1024)
+    video_url: str = Field(default="", max_length=1024)
     thumbnail_url: Optional[str] = Field(None, max_length=1024)
     duration: Optional[float] = 0.0
     player_settings: Optional[PlayerSettings] = None

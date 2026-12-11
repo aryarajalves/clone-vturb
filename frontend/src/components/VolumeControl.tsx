@@ -103,7 +103,6 @@ export const VolumeControl: React.FC<VolumeControlProps> = ({
             onVolumeChange(val)
           }}
           style={{
-            WebkitAppearance: 'slider-vertical' as any,
             writingMode: 'vertical-lr',
             direction: 'rtl',
             width: '6px',

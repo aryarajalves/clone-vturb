@@ -17,6 +17,8 @@ import {
   getOrCreateVisitorId,
   parseEmbedDimensions,
   computeEmbedContainerStyle,
+  getVideoPreloadStrategy,
+  ensurePreconnectOrigin,
 } from './embed'
 
 interface EmbedPlayerProps {
@@ -111,6 +113,12 @@ export const EmbedPlayer: React.FC<EmbedPlayerProps> = ({ videoId }) => {
   }, [videoId, visitorId])
 
   useEffect(() => {
+    if (video?.video_url) {
+      ensurePreconnectOrigin(getMediaUrl(video.video_url))
+    }
+  }, [video?.video_url])
+
+  useEffect(() => {
     if (video && isPlayerVisible && !domainBlocked) {
       trackImpression()
     }
@@ -118,6 +126,7 @@ export const EmbedPlayer: React.FC<EmbedPlayerProps> = ({ videoId }) => {
 
   if (loading) return <EmbedLoadingState />
   if (error || !video) return <EmbedErrorState error={error} />
+  if (!video.video_url) return <EmbedErrorState error="Este vídeo ainda está sendo enviado. Atualize em instantes." />
   if (domainBlocked) return <EmbedBlockedState />
 
   const primaryColor = video.player_settings?.primary_color || '#6366f1'
@@ -166,7 +175,7 @@ export const EmbedPlayer: React.FC<EmbedPlayerProps> = ({ videoId }) => {
         poster={getMediaUrl(video.thumbnail_url)}
         controls={false}
         controlsList={antiDownloadActive ? 'nodownload' : undefined}
-        preload="auto"
+        preload={getVideoPreloadStrategy(video)}
         onLoadedData={() => {
           if (videoRef.current && videoRef.current.readyState >= 2) {
             requestAnimationFrame(() => setIsVideoReady(true))

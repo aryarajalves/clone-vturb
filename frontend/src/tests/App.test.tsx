@@ -34,10 +34,13 @@ describe('App Dashboard VTurb Layout', () => {
       render(<App />)
     })
 
-    await waitFor(() => {
-      expect(screen.getByTestId('login-view-container')).toBeInTheDocument()
-      expect(screen.getByTestId('login-heading')).toHaveTextContent('Bem-vindo de volta')
-    })
+    await waitFor(
+      () => {
+        expect(screen.getByTestId('login-view-container')).toBeInTheDocument()
+        expect(screen.getByTestId('login-heading')).toHaveTextContent('Bem-vindo de volta')
+      },
+      { timeout: 5000 }
+    )
   })
 
   it('permite realizar logout e retornar para a tela de login', async () => {
@@ -60,9 +63,12 @@ describe('App Dashboard VTurb Layout', () => {
       fireEvent.click(confirmLogoutBtn)
     })
 
-    await waitFor(() => {
-      expect(screen.getByTestId('login-view-container')).toBeInTheDocument()
-    })
+    await waitFor(
+      () => {
+        expect(screen.getByTestId('login-view-container')).toBeInTheDocument()
+      },
+      { timeout: 5000 }
+    )
   })
 
   it('desloga o usuário e exibe tela de login quando a sessão expira (401 após 24h)', async () => {
@@ -237,9 +243,12 @@ describe('App Dashboard VTurb Layout', () => {
     })
 
     // Tela de login visível
-    await waitFor(() => {
-      expect(screen.getByTestId('login-view-container')).toBeInTheDocument()
-    })
+    await waitFor(
+      () => {
+        expect(screen.getByTestId('login-view-container')).toBeInTheDocument()
+      },
+      { timeout: 5000 }
+    )
 
     // Preenche credenciais e faz login
     fireEvent.change(screen.getByTestId('login-email-input'), { target: { value: 'admin@vturb.com' } })

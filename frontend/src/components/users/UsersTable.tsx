@@ -1,8 +1,6 @@
 import React, { useState, useMemo, useEffect } from 'react'
 import {
   Trash2,
-  ChevronLeft,
-  ChevronRight,
   CheckSquare,
   Square,
   Filter,
@@ -10,11 +8,20 @@ import {
 import type { User } from '../../types/auth'
 import { UserTableRow } from './UserTableRow'
 import { EditUserModal } from './EditUserModal'
+import { TablePagination } from './TablePagination'
 
-const ITEMS_PER_PAGE = 20
+export type UserRoleFilter = 'all' | 'super_admin' | 'admin' | 'user'
 
 interface UsersTableProps {
   users: User[]
+  total: number
+  page: number
+  limit: number
+  totalPages: number
+  roleFilter: UserRoleFilter
+  onPageChange: (page: number) => void
+  onLimitChange: (limit: number) => void
+  onRoleFilterChange: (role: UserRoleFilter) => void
   currentUser: User | null
   onDeleteUser: (user: User) => void
   onBulkDeleteUsers: (userIds: string[]) => void
@@ -25,6 +32,14 @@ interface UsersTableProps {
 
 export const UsersTable: React.FC<UsersTableProps> = ({
   users,
+  total,
+  page,
+  limit,
+  totalPages,
+  roleFilter,
+  onPageChange,
+  onLimitChange,
+  onRoleFilterChange,
   currentUser,
   onDeleteUser,
   onBulkDeleteUsers,
@@ -32,9 +47,7 @@ export const UsersTable: React.FC<UsersTableProps> = ({
   onResetPasswordUser,
   showToast,
 }) => {
-  const [currentPage, setCurrentPage] = useState(1)
   const [selectedIds, setSelectedIds] = useState<string[]>([])
-  const [roleFilter, setRoleFilter] = useState<'all' | 'super_admin' | 'admin' | 'user'>('all')
   const [userToEdit, setUserToEdit] = useState<User | null>(null)
 
   const isSelectable = (user: User) => {
@@ -45,45 +58,15 @@ export const UsersTable: React.FC<UsersTableProps> = ({
 
   const isSuper = Boolean(currentUser?.is_super_admin || currentUser?.role === 'super_admin')
 
-  // Se o usuário logado for Admin (não Super Admin), oculta a conta do Super Admin
+  // Blindagem extra no frontend: se o usuário logado não for Super Admin, oculta qualquer conta Super Admin
   const visibleUsers = useMemo(() => {
     if (isSuper) return users
     return users.filter((u) => !u.is_super_admin && u.role !== 'super_admin')
   }, [users, isSuper])
 
-  // 1. Super Admin SEMPRE no topo absoluto da lista (quando visível)
-  const sortedUsers = useMemo(() => {
-    return [...visibleUsers].sort((a, b) => {
-      const isASuper = a.is_super_admin || a.role === 'super_admin'
-      const isBSuper = b.is_super_admin || b.role === 'super_admin'
-      if (isASuper && !isBSuper) return -1
-      if (!isASuper && isBSuper) return 1
-      return 0
-    })
-  }, [visibleUsers])
-
-  // 2. Filtro por tipo/função de usuário (Super Admin, Admin, Usuário)
-  const filteredUsers = useMemo(() => {
-    if (roleFilter === 'all') return sortedUsers
-    if (roleFilter === 'super_admin') {
-      return sortedUsers.filter((u) => u.is_super_admin || u.role === 'super_admin')
-    }
-    return sortedUsers.filter((u) => u.role === roleFilter && !u.is_super_admin)
-  }, [sortedUsers, roleFilter])
-
-  // Paginação sobre os usuários filtrados
-  const totalPages = Math.max(1, Math.ceil(filteredUsers.length / ITEMS_PER_PAGE))
-  const safeCurrentPage = Math.min(currentPage, totalPages)
-
-  const paginatedUsers = useMemo(() => {
-    const start = (safeCurrentPage - 1) * ITEMS_PER_PAGE
-    return filteredUsers.slice(start, start + ITEMS_PER_PAGE)
-  }, [filteredUsers, safeCurrentPage])
-
-  // Usuários selecionáveis respeitando o filtro atual
   const selectableUsers = useMemo(() => {
-    return filteredUsers.filter(isSelectable)
-  }, [filteredUsers, currentUser])
+    return visibleUsers.filter(isSelectable)
+  }, [visibleUsers, currentUser])
 
   const allSelected =
     selectableUsers.length > 0 &&
@@ -91,9 +74,14 @@ export const UsersTable: React.FC<UsersTableProps> = ({
 
   const handleToggleSelectAll = () => {
     if (allSelected) {
-      setSelectedIds([])
+      const pageSelectableSet = new Set(selectableUsers.map((u) => u.id))
+      setSelectedIds((prev) => prev.filter((id) => !pageSelectableSet.has(id)))
     } else {
-      setSelectedIds(selectableUsers.map((u) => u.id))
+      setSelectedIds((prev) => {
+        const merged = new Set(prev)
+        selectableUsers.forEach((u) => merged.add(u.id))
+        return Array.from(merged)
+      })
     }
   }
 
@@ -103,10 +91,10 @@ export const UsersTable: React.FC<UsersTableProps> = ({
     )
   }
 
-  // Sincroniza seleção quando a lista de usuários é modificada
+  // Limpa seleção quando o filtro de função muda
   useEffect(() => {
-    setSelectedIds((prev) => prev.filter((id) => users.some((u) => u.id === id)))
-  }, [users])
+    setSelectedIds([])
+  }, [roleFilter])
 
   const handleUserUpdatedSuccess = (updated: User) => {
     if (onUserUpdated) {
@@ -129,7 +117,6 @@ export const UsersTable: React.FC<UsersTableProps> = ({
         }}
       >
         <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap' }}>
-          {/* Botão Selecionar Todos / Desmarcar Todos */}
           <button
             type="button"
             data-testid="btn-select-all-users"
@@ -156,7 +143,6 @@ export const UsersTable: React.FC<UsersTableProps> = ({
             <span>{allSelected ? 'Desmarcar Todos' : 'Selecionar Todos'}</span>
           </button>
 
-          {/* Ações em Lote quando há seleção */}
           {selectedIds.length > 0 && (
             <div
               data-testid="bulk-actions-bar"
@@ -209,10 +195,7 @@ export const UsersTable: React.FC<UsersTableProps> = ({
             <select
               data-testid="select-role-filter"
               value={roleFilter}
-              onChange={(e) => {
-                setRoleFilter(e.target.value as any)
-                setCurrentPage(1)
-              }}
+              onChange={(e) => onRoleFilterChange(e.target.value as UserRoleFilter)}
               style={{
                 padding: '0.45rem 0.75rem',
                 borderRadius: '8px',
@@ -233,7 +216,7 @@ export const UsersTable: React.FC<UsersTableProps> = ({
           </div>
 
           <span style={{ fontSize: '0.875rem', color: '#64748b' }}>
-            {filteredUsers.length} {filteredUsers.length === 1 ? 'usuário registrado' : 'usuários registrados'}
+            {total} {total === 1 ? 'usuário registrado' : 'usuários registrados'}
           </span>
         </div>
       </div>
@@ -257,6 +240,9 @@ export const UsersTable: React.FC<UsersTableProps> = ({
                   Usuário
                 </th>
                 <th style={{ padding: '0.9rem 1.25rem', fontSize: '0.8rem', fontWeight: 600, color: '#64748b', textTransform: 'uppercase' }}>
+                  Telefone
+                </th>
+                <th style={{ padding: '0.9rem 1.25rem', fontSize: '0.8rem', fontWeight: 600, color: '#64748b', textTransform: 'uppercase' }}>
                   Função
                 </th>
                 <th style={{ padding: '0.9rem 1.25rem', fontSize: '0.8rem', fontWeight: 600, color: '#64748b', textTransform: 'uppercase' }}>
@@ -268,14 +254,14 @@ export const UsersTable: React.FC<UsersTableProps> = ({
               </tr>
             </thead>
             <tbody>
-              {paginatedUsers.length === 0 ? (
+              {visibleUsers.length === 0 ? (
                 <tr>
-                  <td colSpan={5} style={{ padding: '3rem', textAlign: 'center', color: '#64748b' }}>
+                  <td colSpan={6} style={{ padding: '3rem', textAlign: 'center', color: '#64748b' }}>
                     Nenhum usuário encontrado para o filtro selecionado.
                   </td>
                 </tr>
               ) : (
-                paginatedUsers.map((user) => (
+                visibleUsers.map((user) => (
                   <UserTableRow
                     key={user.id}
                     user={user}
@@ -293,68 +279,16 @@ export const UsersTable: React.FC<UsersTableProps> = ({
           </table>
         </div>
 
-        {/* Paginação */}
-        {totalPages > 1 && (
-          <div
-            data-testid="users-pagination"
-            style={{
-              padding: '1rem 1.5rem',
-              borderTop: '1px solid #e2e8f0',
-              display: 'flex',
-              justifyContent: 'space-between',
-              alignItems: 'center',
-              backgroundColor: '#ffffff',
-            }}
-          >
-            <span style={{ fontSize: '0.85rem', color: '#64748b' }}>
-              Página {safeCurrentPage} de {totalPages}
-            </span>
-            <div style={{ display: 'flex', gap: '0.5rem' }}>
-              <button
-                type="button"
-                data-testid="pagination-users-prev"
-                onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
-                disabled={safeCurrentPage === 1}
-                style={{
-                  padding: '0.4rem 0.8rem',
-                  borderRadius: '6px',
-                  border: '1px solid #cbd5e1',
-                  backgroundColor: '#ffffff',
-                  color: safeCurrentPage === 1 ? '#94a3b8' : '#334155',
-                  cursor: safeCurrentPage === 1 ? 'not-allowed' : 'pointer',
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '0.25rem',
-                  fontSize: '0.85rem',
-                }}
-              >
-                <ChevronLeft size={16} />
-                <span>Anterior</span>
-              </button>
-              <button
-                type="button"
-                data-testid="pagination-users-next"
-                onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
-                disabled={safeCurrentPage === totalPages}
-                style={{
-                  padding: '0.4rem 0.8rem',
-                  borderRadius: '6px',
-                  border: '1px solid #cbd5e1',
-                  backgroundColor: '#ffffff',
-                  color: safeCurrentPage === totalPages ? '#94a3b8' : '#334155',
-                  cursor: safeCurrentPage === totalPages ? 'not-allowed' : 'pointer',
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '0.25rem',
-                  fontSize: '0.85rem',
-                }}
-              >
-                <span>Próximo</span>
-                <ChevronRight size={16} />
-              </button>
-            </div>
-          </div>
-        )}
+        {/* Paginação real sempre visível */}
+        <TablePagination
+          prefix="users"
+          page={page}
+          limit={limit}
+          total={total}
+          totalPages={totalPages}
+          onPageChange={onPageChange}
+          onLimitChange={onLimitChange}
+        />
       </div>
 
       {/* Modal de Edição de Usuário */}

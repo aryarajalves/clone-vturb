@@ -7,21 +7,29 @@ import { VideoSourceSection } from './VideoSourceSection'
 import { ThumbnailSourceSection } from './ThumbnailSourceSection'
 import { PlayerQuickSettings } from './PlayerQuickSettings'
 
+import { useUploadManager, type StartBackgroundUploadParams } from '../../contexts/UploadManagerContext'
+
 interface VideoCreateViewProps {
   onBack: () => void
   onSuccess: (video: Video) => void
   showToast: (msg: string) => void
+  onStartBackgroundUpload?: (params: StartBackgroundUploadParams) => void
 }
 
 export const VideoCreateView: React.FC<VideoCreateViewProps> = ({
   onBack,
   onSuccess,
   showToast,
+  onStartBackgroundUpload,
 }) => {
+  const uploadManager = useUploadManager()
+  const backgroundUploader =
+    onStartBackgroundUpload ?? (uploadManager.isManaged ? uploadManager.startBackgroundUpload : undefined)
   const [title, setTitle] = useState('')
   const [videoMode, setVideoMode] = useState<'upload' | 'url'>('upload')
   const [videoUrl, setVideoUrl] = useState('')
   const [videoFileName, setVideoFileName] = useState<string | null>(null)
+  const [pendingVideoFile, setPendingVideoFile] = useState<File | null>(null)
   const [videoUploading, setVideoUploading] = useState(false)
   const [videoProgress, setVideoProgress] = useState(0)
 
@@ -51,13 +59,34 @@ export const VideoCreateView: React.FC<VideoCreateViewProps> = ({
   }
 
   const handleVideoUpload = async (file: File) => {
+    setError(null)
+    autoFillTitleFromFile(file.name)
+
+    // Detecta a duração real do arquivo de vídeo localmente sem travar o envio
+    try {
+      const tempVideo = document.createElement('video')
+      tempVideo.preload = 'metadata'
+      tempVideo.src = URL.createObjectURL(file)
+      tempVideo.onloadedmetadata = () => {
+        if (tempVideo.duration > 0 && !isNaN(tempVideo.duration)) {
+          setDuration(Math.round(tempVideo.duration))
+        }
+        URL.revokeObjectURL(tempVideo.src)
+      }
+    } catch {}
+
+    // Fluxo com upload em segundo plano: libera criação imediata do vídeo
+    if (backgroundUploader) {
+      setPendingVideoFile(file)
+      setVideoFileName(file.name)
+      setVideoUrl('')
+      return
+    }
+
     try {
       setVideoUploading(true)
       setVideoProgress(20)
-      setError(null)
-      autoFillTitleFromFile(file.name)
 
-      // Simulação suave de progresso visual
       const interval = setInterval(() => {
         setVideoProgress((prev) => (prev < 90 ? prev + 15 : prev))
       }, 200)
@@ -67,19 +96,6 @@ export const VideoCreateView: React.FC<VideoCreateViewProps> = ({
       setVideoProgress(100)
       setVideoUrl(res.url)
       setVideoFileName(file.name)
-
-      // Detecta a duração real do arquivo de vídeo
-      try {
-        const tempVideo = document.createElement('video')
-        tempVideo.preload = 'metadata'
-        tempVideo.src = URL.createObjectURL(file)
-        tempVideo.onloadedmetadata = () => {
-          if (tempVideo.duration > 0 && !isNaN(tempVideo.duration)) {
-            setDuration(Math.round(tempVideo.duration))
-          }
-          URL.revokeObjectURL(tempVideo.src)
-        }
-      } catch {}
 
       showToast('Arquivo de vídeo carregado com sucesso!')
     } catch (err: any) {
@@ -112,7 +128,8 @@ export const VideoCreateView: React.FC<VideoCreateViewProps> = ({
       setError('Por favor, informe o título do vídeo.')
       return
     }
-    if (!videoUrl.trim()) {
+    const isBackgroundUploadPending = Boolean(backgroundUploader && videoMode === 'upload' && pendingVideoFile)
+    if (!videoUrl.trim() && !isBackgroundUploadPending) {
       setError('Por favor, selecione um arquivo de vídeo ou informe uma URL válida.')
       return
     }
@@ -122,7 +139,7 @@ export const VideoCreateView: React.FC<VideoCreateViewProps> = ({
       setError(null)
       const newVideo = await createVideo({
         title: title.trim(),
-        video_url: videoUrl.trim(),
+        video_url: isBackgroundUploadPending ? '' : videoUrl.trim(),
         thumbnail_url: thumbnailUrl.trim() || undefined,
         duration: duration > 0 ? duration : undefined,
         player_settings: {
@@ -135,6 +152,14 @@ export const VideoCreateView: React.FC<VideoCreateViewProps> = ({
           cta_link: 'https://checkout.com',
         },
       })
+      if (isBackgroundUploadPending && pendingVideoFile && backgroundUploader) {
+        backgroundUploader({
+          videoId: newVideo.id,
+          videoTitle: newVideo.title,
+          file: pendingVideoFile,
+          duration: duration > 0 ? duration : undefined,
+        })
+      }
       onSuccess(newVideo)
     } catch (err: any) {
       setError(err.message || 'Erro ao criar o vídeo.')
@@ -232,6 +257,7 @@ export const VideoCreateView: React.FC<VideoCreateViewProps> = ({
               videoUrl={videoUrl}
               setVideoUrl={setVideoUrl}
               videoFileName={videoFileName}
+              hasPendingFile={Boolean(pendingVideoFile)}
               videoUploading={videoUploading}
               videoProgress={videoProgress}
               onUploadFile={handleVideoUpload}

@@ -1,9 +1,5 @@
-import React, { useEffect, useState, useCallback, useMemo } from 'react'
-import {
-  Users,
-  UserPlus,
-  Lock,
-} from 'lucide-react'
+import React, { useEffect, useState, useCallback } from 'react'
+import { Users, UserPlus, UserRoundPlus, Lock } from 'lucide-react'
 import type { User, UserInvite } from '../../types/auth'
 import {
   fetchUsers,
@@ -13,11 +9,9 @@ import {
   bulkDeleteUsers,
   bulkDeleteInvites,
 } from '../../services/api'
-import { CreateInviteModal } from './CreateInviteModal'
-import { UsersTable } from './UsersTable'
+import { UsersTable, type UserRoleFilter } from './UsersTable'
 import { InvitesTable } from './InvitesTable'
-import { DeleteConfirmModal } from '../DeleteConfirmModal'
-import { ResetPasswordConfirmModal } from './ResetPasswordConfirmModal'
+import { UserManagementModals } from './UserManagementModals'
 
 interface UserManagementViewProps {
   currentUser: User | null
@@ -25,6 +19,7 @@ interface UserManagementViewProps {
 }
 
 const USER_TAB_KEY = 'vturb_user_active_subtab'
+const DEFAULT_PAGE_LIMIT = 10
 
 export const UserManagementView: React.FC<UserManagementViewProps> = ({
   currentUser,
@@ -35,18 +30,26 @@ export const UserManagementView: React.FC<UserManagementViewProps> = ({
     if (saved === 'users' || saved === 'invites') return saved
     return 'users'
   })
+
+  // Estado paginado de Usuários Ativos
   const [users, setUsers] = useState<User[]>([])
+  const [usersPage, setUsersPage] = useState(1)
+  const [usersLimit, setUsersLimit] = useState(DEFAULT_PAGE_LIMIT)
+  const [usersRoleFilter, setUsersRoleFilter] = useState<UserRoleFilter>('all')
+  const [usersTotal, setUsersTotal] = useState(0)
+  const [usersTotalAll, setUsersTotalAll] = useState(0)
+  const [usersTotalPages, setUsersTotalPages] = useState(1)
 
-  // Se o usuário logado for Admin (não Super Admin), a conta do Super Admin é oculta
-  const isSuper = Boolean(currentUser?.is_super_admin || currentUser?.role === 'super_admin')
-  const visibleUsers = useMemo(() => {
-    if (isSuper) return users
-    return users.filter((u) => !u.is_super_admin && u.role !== 'super_admin')
-  }, [users, isSuper])
-
+  // Estado paginado de Convites Gerados
   const [invites, setInvites] = useState<UserInvite[]>([])
+  const [invitesPage, setInvitesPage] = useState(1)
+  const [invitesLimit, setInvitesLimit] = useState(DEFAULT_PAGE_LIMIT)
+  const [invitesTotal, setInvitesTotal] = useState(0)
+  const [invitesTotalPages, setInvitesTotalPages] = useState(1)
+
   const [loading, setLoading] = useState(true)
   const [isInviteModalOpen, setIsInviteModalOpen] = useState(false)
+  const [isCreateUserModalOpen, setIsCreateUserModalOpen] = useState(false)
 
   // Exclusão individual
   const [userToDelete, setUserToDelete] = useState<User | null>(null)
@@ -66,26 +69,63 @@ export const UserManagementView: React.FC<UserManagementViewProps> = ({
     localStorage.setItem(USER_TAB_KEY, tab)
   }
 
-  const loadData = useCallback(async () => {
-    try {
-      setLoading(true)
-      const [usersData, invitesData] = await Promise.all([
-        fetchUsers(),
-        fetchInvites().catch(() => [] as UserInvite[]),
-      ])
-      setUsers(usersData)
-      setInvites(invitesData)
-    } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : 'Erro ao carregar dados de usuários.'
-      showToast(msg)
-    } finally {
-      setLoading(false)
+  const loadUsers = useCallback(
+    async (page: number, limit: number, role: UserRoleFilter) => {
+      const data = await fetchUsers({ page, limit, role })
+      setUsers(data.items)
+      setUsersTotal(data.total)
+      if (role === 'all') {
+        setUsersTotalAll(data.total)
+      }
+      setUsersTotalPages(Math.max(1, data.total_pages))
+      if (page > data.total_pages && data.total_pages >= 1) {
+        setUsersPage(data.total_pages)
+      }
+    },
+    []
+  )
+
+  const loadInvites = useCallback(async (page: number, limit: number) => {
+    const data = await fetchInvites({ page, limit })
+    setInvites(data.items)
+    setInvitesTotal(data.total)
+    setInvitesTotalPages(Math.max(1, data.total_pages))
+    if (page > data.total_pages && data.total_pages >= 1) {
+      setInvitesPage(data.total_pages)
     }
-  }, [showToast])
+  }, [])
 
   useEffect(() => {
-    loadData()
-  }, [loadData])
+    let active = true
+    const run = async () => {
+      try {
+        setLoading(true)
+        await Promise.all([
+          loadUsers(usersPage, usersLimit, usersRoleFilter),
+          loadInvites(invitesPage, invitesLimit).catch(() => undefined),
+        ])
+      } catch (err: unknown) {
+        if (!active) return
+        const msg = err instanceof Error ? err.message : 'Erro ao carregar dados de usuários.'
+        showToast(msg)
+      } finally {
+        if (active) setLoading(false)
+      }
+    }
+    run()
+    return () => {
+      active = false
+    }
+  }, [
+    loadUsers,
+    loadInvites,
+    usersPage,
+    usersLimit,
+    usersRoleFilter,
+    invitesPage,
+    invitesLimit,
+    showToast,
+  ])
 
   // Exclusão individual de usuário
   const handleDeleteConfirm = async () => {
@@ -93,9 +133,9 @@ export const UserManagementView: React.FC<UserManagementViewProps> = ({
     try {
       setDeleteLoading(true)
       await deleteUser(userToDelete.id)
-      setUsers((prev) => prev.filter((u) => u.id !== userToDelete.id))
       showToast(`Usuário ${userToDelete.email} removido com sucesso.`)
       setUserToDelete(null)
+      await loadUsers(usersPage, usersLimit, usersRoleFilter)
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Erro ao excluir usuário.'
       showToast(msg)
@@ -110,9 +150,9 @@ export const UserManagementView: React.FC<UserManagementViewProps> = ({
     try {
       setDeleteInviteLoading(true)
       await deleteInvite(inviteToDelete.id)
-      setInvites((prev) => prev.filter((i) => i.id !== inviteToDelete.id))
       showToast('Convite excluído com sucesso.')
       setInviteToDelete(null)
+      await loadInvites(invitesPage, invitesLimit)
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Erro ao excluir convite.'
       showToast(msg)
@@ -127,9 +167,11 @@ export const UserManagementView: React.FC<UserManagementViewProps> = ({
     try {
       setBulkDeleteUsersLoading(true)
       const res = await bulkDeleteUsers(bulkUsersToDelete)
-      setUsers((prev) => prev.filter((u) => !res.deleted_ids.includes(u.id)))
-      showToast(`${res.deleted_count} ${res.deleted_count === 1 ? 'usuário excluído' : 'usuários excluídos'} com sucesso.`)
+      showToast(
+        `${res.deleted_count} ${res.deleted_count === 1 ? 'usuário excluído' : 'usuários excluídos'} com sucesso.`
+      )
       setBulkUsersToDelete([])
+      await loadUsers(usersPage, usersLimit, usersRoleFilter)
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Erro ao excluir usuários em lote.'
       showToast(msg)
@@ -144,9 +186,11 @@ export const UserManagementView: React.FC<UserManagementViewProps> = ({
     try {
       setBulkDeleteInvitesLoading(true)
       const res = await bulkDeleteInvites(bulkInvitesToDelete)
-      setInvites((prev) => prev.filter((i) => !res.deleted_ids.includes(i.id)))
-      showToast(`${res.deleted_count} ${res.deleted_count === 1 ? 'convite excluído' : 'convites excluídos'} com sucesso.`)
+      showToast(
+        `${res.deleted_count} ${res.deleted_count === 1 ? 'convite excluído' : 'convites excluídos'} com sucesso.`
+      )
       setBulkInvitesToDelete([])
+      await loadInvites(invitesPage, invitesLimit)
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Erro ao excluir convites em lote.'
       showToast(msg)
@@ -155,7 +199,6 @@ export const UserManagementView: React.FC<UserManagementViewProps> = ({
     }
   }
 
-  // Se não for Super Admin nem Administrador, bloqueia acesso
   const isPrivilegedUser =
     Boolean(currentUser?.is_super_admin) ||
     currentUser?.role === 'super_admin' ||
@@ -165,29 +208,9 @@ export const UserManagementView: React.FC<UserManagementViewProps> = ({
     return (
       <div
         data-testid="user-management-unauthorized"
-        style={{
-          display: 'flex',
-          flexDirection: 'column',
-          alignItems: 'center',
-          justifyContent: 'center',
-          minHeight: '60vh',
-          padding: '2rem',
-          textAlign: 'center',
-        }}
+        style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', minHeight: '60vh', padding: '2rem', textAlign: 'center' }}
       >
-        <div
-          style={{
-            width: '64px',
-            height: '64px',
-            borderRadius: '16px',
-            backgroundColor: '#fee2e2',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            marginBottom: '1rem',
-            color: '#ef4444',
-          }}
-        >
+        <div style={{ width: '64px', height: '64px', borderRadius: '16px', backgroundColor: '#fee2e2', display: 'flex', alignItems: 'center', justifyContent: 'center', marginBottom: '1rem', color: '#ef4444' }}>
           <Lock size={32} />
         </div>
         <h2 style={{ fontSize: '1.25rem', fontWeight: 700, color: '#1e293b', marginBottom: '0.5rem' }}>
@@ -214,28 +237,9 @@ export const UserManagementView: React.FC<UserManagementViewProps> = ({
       }}
     >
       {/* Cabeçalho da Gestão de Usuários */}
-      <div
-        style={{
-          display: 'flex',
-          justifyContent: 'space-between',
-          alignItems: 'center',
-          marginBottom: '2rem',
-          flexWrap: 'wrap',
-          gap: '1rem',
-        }}
-      >
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '2rem', flexWrap: 'wrap', gap: '1rem' }}>
         <div>
-          <h2
-            style={{
-              fontSize: '1.65rem',
-              fontWeight: 700,
-              color: '#0f172a',
-              margin: 0,
-              display: 'flex',
-              alignItems: 'center',
-              gap: '0.6rem',
-            }}
-          >
+          <h2 style={{ fontSize: '1.65rem', fontWeight: 700, color: '#0f172a', margin: 0, display: 'flex', alignItems: 'center', gap: '0.6rem' }}>
             <Users size={28} color="#0284c7" />
             <span>Gestão de Usuários</span>
           </h2>
@@ -244,32 +248,30 @@ export const UserManagementView: React.FC<UserManagementViewProps> = ({
           </span>
         </div>
 
-        <button
-          type="button"
-          data-testid="btn-open-create-invite"
-          onClick={() => setIsInviteModalOpen(true)}
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            gap: '0.5rem',
-            padding: '0.65rem 1.35rem',
-            borderRadius: '10px',
-            border: 'none',
-            backgroundColor: '#0284c7',
-            color: '#ffffff',
-            fontWeight: 600,
-            fontSize: '0.9rem',
-            cursor: 'pointer',
-            boxShadow: '0 2px 6px rgba(2, 132, 199, 0.25)',
-            transition: 'all 0.2s',
-          }}
-        >
-          <UserPlus size={18} />
-          <span>Criar Convite</span>
-        </button>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap' }}>
+          <button
+            type="button"
+            data-testid="btn-open-create-user"
+            onClick={() => setIsCreateUserModalOpen(true)}
+            style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', padding: '0.65rem 1.25rem', borderRadius: '10px', border: '1px solid #0284c7', backgroundColor: '#ffffff', color: '#0284c7', fontWeight: 600, fontSize: '0.9rem', cursor: 'pointer', transition: 'all 0.2s' }}
+          >
+            <UserRoundPlus size={18} />
+            <span>Criar Usuário</span>
+          </button>
+
+          <button
+            type="button"
+            data-testid="btn-open-create-invite"
+            onClick={() => setIsInviteModalOpen(true)}
+            style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', padding: '0.65rem 1.35rem', borderRadius: '10px', border: 'none', backgroundColor: '#0284c7', color: '#ffffff', fontWeight: 600, fontSize: '0.9rem', cursor: 'pointer', boxShadow: '0 2px 6px rgba(2, 132, 199, 0.25)', transition: 'all 0.2s' }}
+          >
+            <UserPlus size={18} />
+            <span>Criar Convite</span>
+          </button>
+        </div>
       </div>
 
-      {/* Navegação por Abas (Design System VTurb) */}
+      {/* Navegação por Abas */}
       <div
         style={{
           display: 'flex',
@@ -300,6 +302,7 @@ export const UserManagementView: React.FC<UserManagementViewProps> = ({
           <Users size={18} />
           <span>Usuários Ativos</span>
           <span
+            data-testid="tab-active-users-count"
             style={{
               padding: '0.15rem 0.55rem',
               fontSize: '0.75rem',
@@ -309,7 +312,7 @@ export const UserManagementView: React.FC<UserManagementViewProps> = ({
               color: activeTab === 'users' ? '#0284c7' : '#64748b',
             }}
           >
-            {visibleUsers.length}
+            {usersRoleFilter === 'all' ? usersTotal : usersTotalAll || usersTotal}
           </span>
         </button>
 
@@ -335,6 +338,7 @@ export const UserManagementView: React.FC<UserManagementViewProps> = ({
           <UserPlus size={18} />
           <span>Convites Gerados</span>
           <span
+            data-testid="tab-generated-invites-count"
             style={{
               padding: '0.15rem 0.55rem',
               fontSize: '0.75rem',
@@ -344,7 +348,7 @@ export const UserManagementView: React.FC<UserManagementViewProps> = ({
               color: activeTab === 'invites' ? '#0284c7' : '#64748b',
             }}
           >
-            {invites.length}
+            {invitesTotal}
           </span>
         </button>
       </div>
@@ -356,83 +360,88 @@ export const UserManagementView: React.FC<UserManagementViewProps> = ({
         </div>
       ) : activeTab === 'users' ? (
         <UsersTable
-          users={visibleUsers}
+          users={users}
+          total={usersTotal}
+          page={usersPage}
+          limit={usersLimit}
+          totalPages={usersTotalPages}
+          roleFilter={usersRoleFilter}
+          onPageChange={setUsersPage}
+          onLimitChange={(newLimit) => {
+            setUsersLimit(newLimit)
+            setUsersPage(1)
+          }}
+          onRoleFilterChange={(newRole) => {
+            setUsersRoleFilter(newRole)
+            setUsersPage(1)
+          }}
           currentUser={currentUser}
           onDeleteUser={(u) => setUserToDelete(u)}
           onBulkDeleteUsers={(ids) => setBulkUsersToDelete(ids)}
-          onUserUpdated={(updated) => setUsers((prev) => prev.map((u) => (u.id === updated.id ? updated : u)))}
+          onUserUpdated={(updated) =>
+            setUsers((prev) => prev.map((u) => (u.id === updated.id ? updated : u)))
+          }
           onResetPasswordUser={(u) => setUserToResetPassword(u)}
           showToast={showToast}
         />
       ) : (
         <InvitesTable
           invites={invites}
+          total={invitesTotal}
+          page={invitesPage}
+          limit={invitesLimit}
+          totalPages={invitesTotalPages}
+          onPageChange={setInvitesPage}
+          onLimitChange={(newLimit) => {
+            setInvitesLimit(newLimit)
+            setInvitesPage(1)
+          }}
           onDeleteInvite={(i) => setInviteToDelete(i)}
           onBulkDeleteInvites={(ids) => setBulkInvitesToDelete(ids)}
           showToast={showToast}
         />
       )}
 
-      {/* Modal de Criação de Convite */}
-      <CreateInviteModal
-        isOpen={isInviteModalOpen}
-        onClose={() => setIsInviteModalOpen(false)}
-        onInviteCreated={(newInvite) => {
-          setInvites((prev) => [newInvite, ...prev])
-          handleSelectTab('invites')
+      <UserManagementModals
+        isCreateUserModalOpen={isCreateUserModalOpen}
+        onCloseCreateUserModal={() => setIsCreateUserModalOpen(false)}
+        onUserCreated={() => {
+          handleSelectTab('users')
+          if (usersPage === 1) {
+            loadUsers(1, usersLimit, usersRoleFilter).catch(() => undefined)
+          } else {
+            setUsersPage(1)
+          }
         }}
+        isInviteModalOpen={isInviteModalOpen}
+        onCloseInviteModal={() => setIsInviteModalOpen(false)}
+        onInviteCreated={() => {
+          handleSelectTab('invites')
+          if (invitesPage === 1) {
+            loadInvites(1, invitesLimit).catch(() => undefined)
+          } else {
+            setInvitesPage(1)
+          }
+        }}
+        userToResetPassword={userToResetPassword}
+        onCloseResetPassword={() => setUserToResetPassword(null)}
+        userToDelete={userToDelete}
+        deleteLoading={deleteLoading}
+        onConfirmDeleteUser={handleDeleteConfirm}
+        onCancelDeleteUser={() => setUserToDelete(null)}
+        inviteToDelete={inviteToDelete}
+        deleteInviteLoading={deleteInviteLoading}
+        onConfirmDeleteInvite={handleDeleteInviteConfirm}
+        onCancelDeleteInvite={() => setInviteToDelete(null)}
+        bulkUsersToDelete={bulkUsersToDelete}
+        bulkDeleteUsersLoading={bulkDeleteUsersLoading}
+        onConfirmBulkDeleteUsers={handleBulkDeleteUsersConfirm}
+        onCancelBulkDeleteUsers={() => setBulkUsersToDelete([])}
+        bulkInvitesToDelete={bulkInvitesToDelete}
+        bulkDeleteInvitesLoading={bulkDeleteInvitesLoading}
+        onConfirmBulkDeleteInvites={handleBulkDeleteInvitesConfirm}
+        onCancelBulkDeleteInvites={() => setBulkInvitesToDelete([])}
         showToast={showToast}
-      />
-
-      {/* Modal de Redefinição de Senha */}
-      <ResetPasswordConfirmModal
-        isOpen={!!userToResetPassword}
-        user={userToResetPassword}
-        onClose={() => setUserToResetPassword(null)}
-        showToast={showToast}
-      />
-
-      {/* Modal de Exclusão Individual de Usuário */}
-      <DeleteConfirmModal
-        isOpen={!!userToDelete}
-        title="Excluir Usuário"
-        itemName={userToDelete?.email || ''}
-        description={`Tem certeza que deseja excluir o usuário ${userToDelete?.email}? Esta ação removerá o acesso dele e não poderá ser desfeita.`}
-        loading={deleteLoading}
-        onConfirm={handleDeleteConfirm}
-        onCancel={() => setUserToDelete(null)}
-      />
-
-      {/* Modal de Exclusão Individual de Convite */}
-      <DeleteConfirmModal
-        isOpen={!!inviteToDelete}
-        title="Excluir Convite"
-        description="Tem certeza que deseja excluir este link de convite? Ele deixará de funcionar imediatamente."
-        loading={deleteInviteLoading}
-        onConfirm={handleDeleteInviteConfirm}
-        onCancel={() => setInviteToDelete(null)}
-      />
-
-      {/* Modal de Exclusão em Lote de Usuários */}
-      <DeleteConfirmModal
-        isOpen={bulkUsersToDelete.length > 0}
-        title="Excluir Usuários Selecionados"
-        itemCount={bulkUsersToDelete.length}
-        description={`Tem certeza que deseja excluir os ${bulkUsersToDelete.length} usuários selecionados? Esta ação é irreversível e revogará o acesso de todas essas contas.`}
-        loading={bulkDeleteUsersLoading}
-        onConfirm={handleBulkDeleteUsersConfirm}
-        onCancel={() => setBulkUsersToDelete([])}
-      />
-
-      {/* Modal de Exclusão em Lote de Convites */}
-      <DeleteConfirmModal
-        isOpen={bulkInvitesToDelete.length > 0}
-        title="Excluir Convites Selecionados"
-        itemCount={bulkInvitesToDelete.length}
-        description={`Tem certeza que deseja excluir os ${bulkInvitesToDelete.length} convites selecionados? Todos os links selecionados perderão a validade.`}
-        loading={bulkDeleteInvitesLoading}
-        onConfirm={handleBulkDeleteInvitesConfirm}
-        onCancel={() => setBulkInvitesToDelete([])}
       />
     </main>
   )

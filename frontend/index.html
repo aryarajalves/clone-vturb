@@ -13,6 +13,26 @@
         if (isEmbed) {
           document.documentElement.classList.add('embed-mode');
         }
+        try {
+          var apiUrl = window.__ENV__ && window.__ENV__.VITE_API_URL;
+          if (apiUrl && typeof apiUrl === 'string') {
+            var origin = new URL(apiUrl, window.location.origin).origin;
+            if (origin && origin.indexOf('http') === 0 && origin !== window.location.origin) {
+              var pc = document.createElement('link');
+              pc.rel = 'preconnect';
+              pc.href = origin;
+              pc.crossOrigin = 'anonymous';
+              pc.setAttribute('data-vturb-preconnect', origin);
+              document.head.appendChild(pc);
+
+              var dp = document.createElement('link');
+              dp.rel = 'dns-prefetch';
+              dp.href = origin;
+              dp.setAttribute('data-vturb-dnsprefetch', origin);
+              document.head.appendChild(dp);
+            }
+          }
+        } catch (e) {}
       })();
     </script>
   </head>

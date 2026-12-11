@@ -9,6 +9,7 @@ from fastapi.openapi.docs import get_swagger_ui_html, get_redoc_html
 from sqlalchemy.orm import Session
 from contextlib import asynccontextmanager
 from slowapi.errors import RateLimitExceeded
+from starlette.routing import Route
 from app.core.config import settings
 from app.core.database import SessionLocal, get_db
 from app.core.rate_limit import limiter, rate_limit_exceeded_handler
@@ -19,6 +20,8 @@ from app.api.videos import router as videos_router
 from app.api.auth import router as auth_router
 from app.api.users import router as users_router
 from app.api.backups import router as backups_router
+from app.api.mcp_settings import router as mcp_settings_router
+from app.mcp_server import build_mcp_asgi_app, mcp_lifespan
 
 logger = logging.getLogger("projetovturb")
 logging.basicConfig(level=logging.INFO)
@@ -72,6 +75,7 @@ def init_db():
         import app.models.video  # noqa: F401
         import app.models.user   # noqa: F401
         import app.models.backup # noqa: F401
+        import app.models.mcp_token  # noqa: F401
 
         target_engine = engine
         if (settings.DIRECT_DATABASE_URL or "").strip():
@@ -79,6 +83,16 @@ def init_db():
             target_engine = direct_engine
 
         Base.metadata.create_all(bind=target_engine)
+
+        # Auto-migração idempotente de colunas adicionadas após criação inicial (PostgreSQL e SQLite)
+        dialect = target_engine.dialect.name
+        with target_engine.begin() as conn:
+            if dialect == "sqlite":
+                cols = {row[1] for row in conn.execute(text("PRAGMA table_info(users)")).fetchall()}
+                if "phone" not in cols:
+                    conn.execute(text("ALTER TABLE users ADD COLUMN phone VARCHAR(50)"))
+            else:
+                conn.execute(text("ALTER TABLE users ADD COLUMN IF NOT EXISTS phone VARCHAR(50) NULL"))
 
         # Garante índices de performance em bases já existentes (idempotente)
         index_statements = [
@@ -90,6 +104,8 @@ def init_db():
             "CREATE INDEX IF NOT EXISTS ix_video_leads_video_session ON video_leads (video_id, session_id)",
             "CREATE INDEX IF NOT EXISTS ix_video_leads_video_last_seen ON video_leads (video_id, last_seen_at)",
             "CREATE INDEX IF NOT EXISTS ix_video_leads_video_first_play ON video_leads (video_id, first_play_at)",
+            "CREATE INDEX IF NOT EXISTS ix_users_role_created_at ON users (role, created_at)",
+            "CREATE INDEX IF NOT EXISTS ix_user_invites_created_at ON user_invites (created_at)",
         ]
         with target_engine.begin() as conn:
             for stmt in index_statements:
@@ -106,7 +122,10 @@ def init_db():
 async def lifespan(app: FastAPI):
     init_db()
     init_super_admin()
-    yield
+    # Gerenciador de sessões do servidor MCP (Streamable HTTP) precisa rodar durante a vida da API
+    async with mcp_lifespan():
+        logger.info("Servidor MCP disponível em /mcp (Streamable HTTP, autenticação por token Bearer).")
+        yield
 
 app = FastAPI(
     title=settings.PROJECT_NAME,
@@ -185,6 +204,11 @@ app.include_router(auth_router)
 app.include_router(videos_router)
 app.include_router(users_router)
 app.include_router(backups_router, prefix="/backups", tags=["Backups"])
+app.include_router(mcp_settings_router)
+
+# Servidor MCP (Model Context Protocol) protegido por token Bearer com escopos
+mcp_asgi_app = build_mcp_asgi_app()
+app.router.routes.append(Route("/mcp", endpoint=mcp_asgi_app))
 
 @app.get("/")
 def root():

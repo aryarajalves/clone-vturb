@@ -1,10 +1,12 @@
 import base64
+from types import SimpleNamespace
 from unittest.mock import patch
 from fastapi.testclient import TestClient
 
 from app.main import app
 from app.core.config import settings
 from app.core.database import SessionLocal
+from app.core.rate_limit import get_real_client_ip
 from app.models.video import Video, VideoLead
 
 client = TestClient(app)
@@ -165,3 +167,56 @@ def test_docs_redoc_and_openapi_require_super_admin_basic_auth():
             headers=_basic_auth_header(settings.SUPER_ADMIN_EMAIL, settings.SUPER_ADMIN_PASSWORD),
         )
         assert res_ok.status_code == 200
+
+
+def test_get_real_client_ip_priority_headers():
+    """Valida ordem de prioridade: CF-Connecting-IP > X-Forwarded-For > X-Real-IP > client.host."""
+    req_cf = SimpleNamespace(
+        headers={
+            "CF-Connecting-IP": "177.82.10.45",
+            "X-Forwarded-For": "200.10.20.30, 172.68.10.1",
+            "X-Real-IP": "10.0.1.3",
+        },
+        client=SimpleNamespace(host="127.0.0.1"),
+    )
+    assert get_real_client_ip(req_cf) == "177.82.10.45"
+
+    req_xff = SimpleNamespace(
+        headers={
+            "X-Forwarded-For": " 200.10.20.30 , 172.68.10.1 ",
+            "X-Real-IP": "10.0.1.3",
+        },
+        client=SimpleNamespace(host="127.0.0.1"),
+    )
+    assert get_real_client_ip(req_xff) == "200.10.20.30"
+
+    req_real = SimpleNamespace(
+        headers={"X-Real-IP": " 189.40.50.60 "},
+        client=SimpleNamespace(host="127.0.0.1"),
+    )
+    assert get_real_client_ip(req_real) == "189.40.50.60"
+
+    req_direct = SimpleNamespace(
+        headers={},
+        client=SimpleNamespace(host="191.1.2.3"),
+    )
+    assert get_real_client_ip(req_direct) == "191.1.2.3"
+
+
+def test_rate_limit_isolates_visitors_by_real_ip_behind_proxy():
+    """Dois visitantes atrás do mesmo proxy com CF-Connecting-IP distintos não compartilham o limite."""
+    visitor_a_headers = {"CF-Connecting-IP": "177.82.10.10"}
+    visitor_b_headers = {"CF-Connecting-IP": "177.82.10.20"}
+    payload = {"token": "token-inexistente-proxy", "email": "teste@exemplo.com", "name": "Teste"}
+
+    # Visitante A esgota as 3 tentativas permitidas por minuto e toma 429
+    for _ in range(3):
+        res_a = client.post("/auth/send-verification-code", json=payload, headers=visitor_a_headers)
+        assert res_a.status_code in (400, 404)
+
+    blocked_a = client.post("/auth/send-verification-code", json=payload, headers=visitor_a_headers)
+    assert blocked_a.status_code == 429
+
+    # Visitante B (outro IP real atrás do mesmo proxy) continua passando normalmente
+    res_b = client.post("/auth/send-verification-code", json=payload, headers=visitor_b_headers)
+    assert res_b.status_code in (400, 404)

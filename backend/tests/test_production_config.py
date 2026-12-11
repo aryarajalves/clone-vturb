@@ -100,6 +100,8 @@ def test_docker_compose_production_structure():
         # Worker checks
         worker = services["worker"]
         assert worker.get("command") == ["python", "-m", "app.worker"]
+        assert "healthcheck" in worker
+        assert worker["healthcheck"].get("test") == ["CMD", "python", "-m", "app.worker", "--healthcheck"]
         assert worker.get("networks") == ["network_swarm_public"]
         assert worker.get("hostname") == "{{.Service.Name}}.{{.Task.Slot}}"
         assert "environment" in worker

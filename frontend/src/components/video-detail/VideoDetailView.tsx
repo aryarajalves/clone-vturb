@@ -1,7 +1,8 @@
 import React, { useState } from 'react'
-import { ArrowLeft, Video as VideoIcon } from 'lucide-react'
+import { ArrowLeft, Video as VideoIcon, Loader2, AlertTriangle, RotateCw } from 'lucide-react'
 import type { Video } from '../../types/video'
 import { getMediaUrl } from '../../services/api'
+import { useUploadManager } from '../../contexts/UploadManagerContext'
 import { VideoDetailSidebar, type ActiveTab } from './VideoDetailSidebar'
 import { VideoSettingsTab } from './VideoSettingsTab'
 import { VideoStylingTab } from './VideoStylingTab'
@@ -29,6 +30,14 @@ export const VideoDetailView: React.FC<VideoDetailViewProps> = ({
   showToast,
 }) => {
   const [activeTab, setActiveTab] = useState<ActiveTab>('settings')
+  const { getUploadForVideo, retryUpload } = useUploadManager()
+  const activeUpload = getUploadForVideo(video.id)
+
+  // Enquanto o upload ainda estiver em andamento, usa o Blob URL local nas prévias visuais sem gravar no banco
+  const effectiveVideo: Video =
+    !video.video_url && activeUpload?.localPreviewUrl
+      ? { ...video, video_url: activeUpload.localPreviewUrl }
+      : video
 
   return (
     <div
@@ -119,11 +128,81 @@ export const VideoDetailView: React.FC<VideoDetailViewProps> = ({
         </div>
       </div>
 
+      {/* Banner discreto quando o arquivo do vídeo está sendo enviado em segundo plano */}
+      {activeUpload && activeUpload.status === 'uploading' && (
+        <div
+          data-testid="detail-upload-banner"
+          style={{
+            background: '#eff6ff',
+            borderBottom: '1px solid #bfdbfe',
+            padding: '0.5rem 2.5rem',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: '1rem',
+            fontSize: '0.82rem',
+            color: '#1e40af',
+            flexShrink: 0,
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', fontWeight: 600 }}>
+            <Loader2 size={14} style={{ animation: 'spin 1s linear infinite' }} />
+            <span>Enviando vídeo em segundo plano ({activeUpload.progress}%) — você já pode configurar tudo normalmente.</span>
+          </div>
+          <div style={{ width: '160px', height: '6px', background: '#dbeafe', borderRadius: '999px', overflow: 'hidden' }}>
+            <div style={{ width: `${activeUpload.progress}%`, height: '100%', background: '#2563eb', transition: 'width 0.25s ease' }} />
+          </div>
+        </div>
+      )}
+
+      {activeUpload && activeUpload.status === 'error' && (
+        <div
+          data-testid="detail-upload-error-banner"
+          style={{
+            background: '#fef2f2',
+            borderBottom: '1px solid #fecaca',
+            padding: '0.5rem 2.5rem',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: '1rem',
+            fontSize: '0.82rem',
+            color: '#b91c1c',
+            flexShrink: 0,
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', fontWeight: 600 }}>
+            <AlertTriangle size={14} />
+            <span>Falha ao enviar o arquivo do vídeo: {activeUpload.errorMessage || 'Erro de rede.'}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => retryUpload(video.id)}
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '0.35rem',
+              padding: '0.3rem 0.7rem',
+              borderRadius: '6px',
+              border: '1px solid #f87171',
+              background: '#ffffff',
+              color: '#b91c1c',
+              fontSize: '0.78rem',
+              fontWeight: 600,
+              cursor: 'pointer',
+            }}
+          >
+            <RotateCw size={12} />
+            Tentar novamente
+          </button>
+        </div>
+      )}
+
       {/* Conteúdo: Segunda Barra Lateral + Área de Trabalho Principal */}
       <div style={{ display: 'flex', flex: 1, width: '100%', minHeight: 0, overflow: 'hidden' }}>
         {/* Segunda Barra Lateral Modular (9 opções com badges e ícones) */}
         <VideoDetailSidebar
-          video={video}
+          video={effectiveVideo}
           activeTab={activeTab}
           onSelectTab={setActiveTab}
         />
@@ -150,7 +229,7 @@ export const VideoDetailView: React.FC<VideoDetailViewProps> = ({
 
           {activeTab === 'styling' && (
             <VideoStylingTab
-              video={video}
+              video={effectiveVideo}
               onSave={onUpdateVideo}
               showToast={showToast}
             />
@@ -158,7 +237,7 @@ export const VideoDetailView: React.FC<VideoDetailViewProps> = ({
 
           {activeTab === 'embed' && (
             <VideoEmbedTab
-              video={video}
+              video={effectiveVideo}
               onSave={onUpdateVideo}
               showToast={showToast}
             />
@@ -166,7 +245,7 @@ export const VideoDetailView: React.FC<VideoDetailViewProps> = ({
 
           {activeTab === 'metrics' && (
             <VideoMetricsTab
-              video={video}
+              video={effectiveVideo}
               onSave={onUpdateVideo}
               showToast={showToast}
             />
@@ -174,7 +253,7 @@ export const VideoDetailView: React.FC<VideoDetailViewProps> = ({
 
           {activeTab === 'turbo' && (
             <VideoTurboTab
-              video={video}
+              video={effectiveVideo}
               onSave={onUpdateVideo}
               showToast={showToast}
             />
@@ -182,7 +261,7 @@ export const VideoDetailView: React.FC<VideoDetailViewProps> = ({
 
           {activeTab === 'smart_autoplay' && (
             <VideoSmartAutoplayTab
-              video={video}
+              video={effectiveVideo}
               onSave={onUpdateVideo}
               showToast={showToast}
             />
@@ -190,7 +269,7 @@ export const VideoDetailView: React.FC<VideoDetailViewProps> = ({
 
           {activeTab === 'floating_player' && (
             <VideoFloatingPlayerTab
-              video={video}
+              video={effectiveVideo}
               onSave={onUpdateVideo}
               showToast={showToast}
             />
@@ -198,7 +277,7 @@ export const VideoDetailView: React.FC<VideoDetailViewProps> = ({
 
           {activeTab === 'pitch_delay' && (
             <VideoPitchDelayTab
-              video={video}
+              video={effectiveVideo}
               onSave={onUpdateVideo}
               showToast={showToast}
             />
@@ -206,7 +285,7 @@ export const VideoDetailView: React.FC<VideoDetailViewProps> = ({
 
           {activeTab === 'pixels' && (
             <VideoPixelsTab
-              video={video}
+              video={effectiveVideo}
               onSave={onUpdateVideo}
               showToast={showToast}
             />
@@ -214,7 +293,7 @@ export const VideoDetailView: React.FC<VideoDetailViewProps> = ({
 
           {activeTab === 'security' && (
             <VideoSecurityTab
-              video={video}
+              video={effectiveVideo}
               onSave={onUpdateVideo}
               showToast={showToast}
             />

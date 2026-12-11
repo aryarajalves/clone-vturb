@@ -4,10 +4,12 @@ import type {
   User,
   UserInvite,
   CreateInvitePayload,
+  CreateUserPayload,
   InviteValidation,
   RegisterInvitePayload,
   SendVerificationCodePayload,
   BulkDeleteResponse,
+  PaginatedResponse,
 } from '../types/auth'
 import { getApiBaseUrl, API_BASE } from './apiConfig'
 import {
@@ -209,14 +211,43 @@ export async function sendTelemetryEvent(
   }
 }
 
-export async function fetchUsers(): Promise<User[]> {
-  const res = await fetch(`${API_BASE}/users/`, {
+export interface FetchUsersParams {
+  page?: number
+  limit?: number
+  role?: string
+}
+
+export async function fetchUsers(params: FetchUsersParams = {}): Promise<PaginatedResponse<User>> {
+  const qs = new URLSearchParams()
+  if (params.page) qs.set('page', String(params.page))
+  if (params.limit) qs.set('limit', String(params.limit))
+  if (params.role && params.role !== 'all') qs.set('role', params.role)
+  const query = qs.toString() ? `?${qs.toString()}` : ''
+
+  const res = await fetch(`${API_BASE}/users/${query}`, {
     headers: { ...authHeaders() },
   })
   handleAuthResponse(res)
   if (!res.ok) {
     const err = await res.json().catch(() => ({}))
     throw new Error(err.detail || 'Falha ao carregar lista de usuários.')
+  }
+  return res.json()
+}
+
+export async function createUser(data: CreateUserPayload): Promise<User> {
+  const res = await fetch(`${API_BASE}/users/`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      ...authHeaders(),
+    },
+    body: JSON.stringify(data),
+  })
+  handleAuthResponse(res)
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}))
+    throw new Error(err.detail || 'Falha ao criar usuário.')
   }
   return res.json()
 }
@@ -237,6 +268,7 @@ export async function deleteUser(userId: string): Promise<{ detail: string }> {
 export interface UpdateUserData {
   name?: string
   email?: string
+  phone?: string
   role?: string
   password?: string
 }
@@ -328,8 +360,18 @@ export async function createInvite(payload: CreateInvitePayload): Promise<UserIn
   return res.json()
 }
 
-export async function fetchInvites(): Promise<UserInvite[]> {
-  const res = await fetch(`${API_BASE}/users/invites`, {
+export interface FetchInvitesParams {
+  page?: number
+  limit?: number
+}
+
+export async function fetchInvites(params: FetchInvitesParams = {}): Promise<PaginatedResponse<UserInvite>> {
+  const qs = new URLSearchParams()
+  if (params.page) qs.set('page', String(params.page))
+  if (params.limit) qs.set('limit', String(params.limit))
+  const query = qs.toString() ? `?${qs.toString()}` : ''
+
+  const res = await fetch(`${API_BASE}/users/invites${query}`, {
     headers: { ...authHeaders() },
   })
   handleAuthResponse(res)

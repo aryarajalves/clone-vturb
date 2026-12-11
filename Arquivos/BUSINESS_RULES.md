@@ -155,15 +155,18 @@ Documento de referência para decisões de arquitetura e produto do ProjetoVturb
   - `Usuário`: Perfil de usuário padrão criado via link de convite.
   - Usuários comuns (`role: 'user'`) não visualizam os botões de Gestão de Usuário nem de Backup Automático na barra lateral.
   - Nenhum usuário pode excluir a si mesmo enquanto estiver autenticado.
-- [x] **Abas e Paginação**:
-  - Abas separadas para "Usuários Ativos" e "Convites Gerados" com contadores dinâmicos.
-  - Paginação limitando a exibição em no máximo 20 itens por página em ambas as abas.
+- [x] **Abas e Paginação Real no Banco**:
+  - Abas separadas para "Usuários Ativos" e "Convites Gerados" com contadores dinâmicos vindos do banco.
+  - Paginação real via banco de dados (`page` + `limit`, padrão 10 por página com seletor 10/20/50, `max_limit=100` no backend) em ambas as abas, com barra de paginação sempre visível (*"Mostrando X–Y de Z · Página P de T"*), `ORDER BY` determinístico com `id` no desempate e filtro por função aplicado no `WHERE`.
   - Seleção múltipla por checkboxes individuais ou botão mestre ("Selecionar Todos" / "Desmarcar Todos").
-  - **Seleção Global Multi-Página**: O botão "Selecionar Todos" seleciona globalmente todos os itens elegíveis do sistema em ambas as abas (mesmo os que estão em outras páginas), mantendo os itens marcados ao navegar pela paginação e exibindo o contador total exato de itens selecionados para exclusão em lote.
-  - **Super Admin Sempre no Topo**: O Super Admin oficial permanece fixado no topo absoluto da listagem de usuários ativos em todas as visualizações e ordenações.
-  - **Filtro por Tipo de Usuário**: Dropdown interativo na barra de ações que permite filtrar a listagem por Todas as Funções, Super Admin, Administrador (Admin) ou Usuário, recalculando automaticamente a paginação e a contagem de registros exibidos.
+  - **Super Admin Sempre no Topo**: O Super Admin oficial permanece fixado no topo absoluto da listagem de usuários ativos (página 1) em todas as visualizações e ordenações.
+  - **Filtro por Tipo de Usuário**: Dropdown interativo na barra de ações que permite filtrar a listagem no banco por Todas as Funções, Super Admin, Administrador (Admin) ou Usuário, recalculando automaticamente a paginação e a contagem de registros exibidos.
+  - **Criação Manual de Usuário (Sem Convite e Sem Verificação de E-mail)**:
+    - Botão **"Criar Usuário"** posicionado à esquerda do botão **"Criar Convite"** na tela de Gestão de Usuários (disponível para Super Admin e Admin).
+    - Abre modal centralizado (backdrop escuro, fechamento exclusivo via botão Cancelar) com os campos: **Nome Completo** (obrigatório), **E-mail** (obrigatório, validado apenas em formato e unicidade, sem envio ou verificação de existência do e-mail), **Telefone** (opcional), **Função** (`Usuário` ou `Admin`; nunca `Super Admin`) e **Senha** forte obrigatória (mínimo 12 caracteres, pelo menos 1 maiúscula, 1 minúscula, 1 número e 1 caractere especial).
+    - O usuário criado já nasce ativo imediatamente e o telefone é exibido na tabela de Usuários Ativos e editável no `EditUserModal`.
   - **Edição e Redefinição de Senha de Usuários Cadastrados**: 
-    - Administradores e Usuários comuns possuem botão de edição individual que abre o modal `EditUserModal` para alteração exclusiva de nome, e-mail e função (Admin ou Usuário), sem campo para o administrador definir senha manualmente pelo usuário.
+    - Administradores e Usuários comuns possuem botão de edição individual que abre o modal `EditUserModal` para alteração de nome, e-mail, telefone (opcional) e função (Admin ou Usuário), sem campo para o administrador definir senha manualmente pelo usuário.
     - Ao lado do botão de editar informações na tabela de usuários (e também disponível no modal de edição), há o botão dedicado **"Redefinir senha"** (ícone de chave).
     - O acionamento abre um popup de confirmação centralizado (backdrop escuro, fechamento exclusivo via botões) que, após confirmação, gera um token seguro com validade de 24 horas (`PasswordResetToken`), dispara e-mail com link de redefinição via Brevo e exibe o link direto com botão de cópia rápida para a área de transferência.
     - O Super Admin é estritamente protegido, sem exibição dos botões de edição ou de redefinição de senha na interface e com bloqueio de segurança `HTTP 400` no backend caso haja tentativa de alteração.
@@ -201,7 +204,7 @@ Documento de referência para decisões de arquitetura e produto do ProjetoVturb
 - [x] Ao recarregar a página (F5 ou refresh do navegador) durante uma sessão já autenticada e ativa, a aplicação restaura automaticamente a última página/aba carregada (armazenada em `localStorage` com as chaves `vturb_current_tab`, `vturb_user_tab` e `vturb_backup_tab`), garantindo que o usuário nunca perca seu contexto de trabalho.
 - [x] **Categorização Visual da Barra Lateral (Sidebar)**:
   - Os botões da barra lateral são organizados em duas categorias com rótulos em caixa alta e estilo discreto:
-    1. **"GERAL"**: Agrupa as funções principais do dia a dia do usuário: **Meus vídeos** e **Central de Ajuda**.
+    1. **"GERAL"**: Agrupa as funções principais do dia a dia do usuário: **Meus vídeos**, **Central de Ajuda** e, exclusivamente para o Super Admin, **Configuração** (logo abaixo da Central de Ajuda).
     2. **"SEGURANÇA & ACESSO"**: Agrupa as funções sensíveis de administração: **Backup Automático** (exclusivo Super Admin) e **Gestão de Usuário** (Super Admin e Admin). Separada por uma divisória sutil superior e exibida apenas se o usuário logado tiver nível administrativo (Admin ou Super Admin). Usuários comuns (`role: 'user'`) não visualizam essa categoria nem seus itens.
 
 ---
@@ -226,4 +229,22 @@ Documento de referência para decisões de arquitetura e produto do ProjetoVturb
 - [x] **Exclusão de Infraestrutura Interna**: A rotina técnica de Backup Automático no S3 é mantida fora da documentação pública para manter o foco exclusivo no uso comercial do player e conversão de VSL.
 - [x] **Busca em Tempo Real**: Campo de pesquisa instantâneo que filtra por título, descrição, categoria ou passos, com tela de fallback amigável quando nenhum termo for encontrado.
 
+---
+
+## 12. Configuração & Servidor MCP (Model Context Protocol)
+- [x] **Acesso Exclusivo do Super Admin**: O botão **"Configuração"** (ícone `Settings`) fica logo abaixo da **Central de Ajuda** e só aparece para o Super Admin. As rotas `/settings/mcp/*` exigem Super Admin estrito e retornam `403` para qualquer outro perfil.
+- [x] **Dados de Conexão no formato do cliente (OpenBot)**: A página mostra Nome (`SmartVSL`), URL do servidor (`<URL da API>/mcp`), transporte **Streamable HTTP** e o cabeçalho `Authorization: Bearer svsl_...`. Login via app (OAuth) não é usado e fica em branco.
+- [x] **Tokens de Acesso**: Cada token tem nome, escopos próprios e validade opcional (7, 30, 90 dias, 1 ano ou sem expiração). O valor completo (`svsl_...`) é exibido **uma única vez** na criação; o banco guarda apenas o hash SHA-256 e um prefixo para identificação. Tokens podem ser **revogados** a qualquer momento (efeito imediato) e registram o último uso.
+- [x] **Identidade do Token**: O token age em nome do Super Admin que o criou. Se esse usuário deixar de ser Super Admin ou for removido, o token para de funcionar.
+- [x] **Escopos disponíveis**:
+  1. `videos:read` – listar e consultar vídeos.
+  2. `videos:write` – criar, editar (título, URLs, configurações do player), gerar link de upload e código de embed.
+  3. `videos:delete` – excluir vídeos.
+  4. `metrics:read` – métricas e retenção por período.
+  5. `leads:read` – contatos/leads que deram play na VSL.
+  6. `users:read` – listar os usuários com acesso ao painel (sem senhas/hashes).
+  7. `users:invite` – gerar link de convite para novo usuário (perfis `user` ou `admin`; nunca Super Admin). Senhas nunca trafegam pelo chat: o convidado define a própria senha pelo link.
+- [x] **Fora do MCP por segurança**: Backups e restauração **não** são expostos via MCP.
+- [x] **Filtragem por escopo**: O cliente só enxerga (`tools/list`) e só consegue executar (`tools/call`) as ferramentas permitidas pelos escopos do token.
+- [x] **Variável `PUBLIC_APP_URL`**: Necessária para que as ferramentas de código de embed e de convite devolvam links completos. Sem ela o MCP funciona, mas a página mostra um aviso.
 

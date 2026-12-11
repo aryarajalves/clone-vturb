@@ -1,13 +1,17 @@
-import React, { useState, useMemo, useEffect } from 'react'
+import React, { useState, useEffect } from 'react'
 import type { UserInvite } from '../../types/auth'
 import { InviteTableRow } from './InviteTableRow'
 import { InvitesBulkActionsBar } from './InvitesBulkActionsBar'
-import { InvitesPagination } from './InvitesPagination'
-
-const ITEMS_PER_PAGE = 20
+import { TablePagination } from './TablePagination'
 
 interface InvitesTableProps {
   invites: UserInvite[]
+  total: number
+  page: number
+  limit: number
+  totalPages: number
+  onPageChange: (page: number) => void
+  onLimitChange: (limit: number) => void
   onDeleteInvite: (invite: UserInvite) => void
   onBulkDeleteInvites: (inviteIds: string[]) => void
   showToast: (msg: string) => void
@@ -15,38 +19,40 @@ interface InvitesTableProps {
 
 export const InvitesTable: React.FC<InvitesTableProps> = ({
   invites,
+  total,
+  page,
+  limit,
+  totalPages,
+  onPageChange,
+  onLimitChange,
   onDeleteInvite,
   onBulkDeleteInvites,
   showToast,
 }) => {
-  const [currentPage, setCurrentPage] = useState(1)
   const [selectedIds, setSelectedIds] = useState<string[]>([])
   const [copiedToken, setCopiedToken] = useState<string | null>(null)
 
-  const totalPages = Math.max(1, Math.ceil(invites.length / ITEMS_PER_PAGE))
-  const safeCurrentPage = Math.min(currentPage, totalPages)
-
-  const paginatedInvites = useMemo(() => {
-    const start = (safeCurrentPage - 1) * ITEMS_PER_PAGE
-    return invites.slice(start, start + ITEMS_PER_PAGE)
-  }, [invites, safeCurrentPage])
-
-  // Todos os convites do sistema (independente de página)
   const allSelected =
     invites.length > 0 &&
     invites.every((i) => selectedIds.includes(i.id))
 
   const handleToggleSelectAll = () => {
     if (allSelected) {
-      setSelectedIds([])
+      const pageSet = new Set(invites.map((i) => i.id))
+      setSelectedIds((prev) => prev.filter((id) => !pageSet.has(id)))
     } else {
-      setSelectedIds(invites.map((i) => i.id))
+      setSelectedIds((prev) => {
+        const merged = new Set(prev)
+        invites.forEach((i) => merged.add(i.id))
+        return Array.from(merged)
+      })
     }
   }
 
-  // Sincroniza seleção quando a lista de convites é modificada
   useEffect(() => {
-    setSelectedIds((prev) => prev.filter((id) => invites.some((i) => i.id === id)))
+    if (invites.length === 0) {
+      setSelectedIds([])
+    }
   }, [invites])
 
   const handleToggleSelectInvite = (inviteId: string) => {
@@ -92,7 +98,7 @@ export const InvitesTable: React.FC<InvitesTableProps> = ({
         onToggleSelectAll={handleToggleSelectAll}
         selectedCount={selectedIds.length}
         onBulkDelete={() => onBulkDeleteInvites(selectedIds)}
-        totalCount={invites.length}
+        totalCount={total}
       />
 
       {/* Card da Tabela */}
@@ -128,14 +134,14 @@ export const InvitesTable: React.FC<InvitesTableProps> = ({
               </tr>
             </thead>
             <tbody>
-              {paginatedInvites.length === 0 ? (
+              {invites.length === 0 ? (
                 <tr>
                   <td colSpan={6} style={{ padding: '3rem', textAlign: 'center', color: '#64748b' }}>
                     Nenhum convite gerado. Clique em "Criar Convite" para gerar o primeiro.
                   </td>
                 </tr>
               ) : (
-                paginatedInvites.map((invite) => (
+                invites.map((invite) => (
                   <InviteTableRow
                     key={invite.id}
                     invite={invite}
@@ -151,11 +157,15 @@ export const InvitesTable: React.FC<InvitesTableProps> = ({
           </table>
         </div>
 
-        {/* Paginação */}
-        <InvitesPagination
-          safeCurrentPage={safeCurrentPage}
+        {/* Paginação real sempre visível */}
+        <TablePagination
+          prefix="invites"
+          page={page}
+          limit={limit}
+          total={total}
           totalPages={totalPages}
-          onPageChange={setCurrentPage}
+          onPageChange={onPageChange}
+          onLimitChange={onLimitChange}
         />
       </div>
     </div>

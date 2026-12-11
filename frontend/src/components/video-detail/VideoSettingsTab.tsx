@@ -1,4 +1,4 @@
-import React, { useState } from 'react'
+import React, { useState, useEffect } from 'react'
 import { Save, Film, Palette, MousePointerClick, RefreshCw } from 'lucide-react'
 import type { Video } from '../../types/video'
 import { updateVideo, uploadFile } from '../../services/api'
@@ -18,6 +18,12 @@ export const VideoSettingsTab: React.FC<VideoSettingsTabProps> = ({ video, onSav
   const [title, setTitle] = useState(video.title)
   const [videoUrl, setVideoUrl] = useState(video.video_url)
   const [thumbnailUrl, setThumbnailUrl] = useState(video.thumbnail_url || '')
+
+  useEffect(() => {
+    if (video.video_url) {
+      setVideoUrl(video.video_url)
+    }
+  }, [video.video_url])
   const [videoUploadMode, setVideoUploadMode] = useState<'url' | 'file'>('url')
   const [thumbUploadMode, setThumbUploadMode] = useState<'url' | 'file'>('url')
 
@@ -77,7 +83,7 @@ export const VideoSettingsTab: React.FC<VideoSettingsTabProps> = ({ video, onSav
       setSaving(true)
       const updated = await updateVideo(video.id, {
         title,
-        video_url: videoUrl,
+        ...(videoUrl ? { video_url: videoUrl } : {}),
         thumbnail_url: thumbnailUrl || undefined,
         player_settings: {
           primary_color: primaryColor,
