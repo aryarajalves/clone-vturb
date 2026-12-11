@@ -1,4 +1,4 @@
-import React from 'react'
+import React, { useEffect } from 'react'
 import { AlertTriangle } from 'lucide-react'
 import { useLockBodyScroll } from '../hooks/useLockBodyScroll'
 
@@ -25,6 +25,17 @@ export const DeleteConfirmModal: React.FC<DeleteConfirmModalProps> = ({
 }) => {
   useLockBodyScroll(isOpen)
 
+  useEffect(() => {
+    if (!isOpen) return
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !loading) {
+        onCancel()
+      }
+    }
+    window.addEventListener('keydown', handleKeyDown)
+    return () => window.removeEventListener('keydown', handleKeyDown)
+  }, [isOpen, loading, onCancel])
+
   if (!isOpen) return null
 
   return (
@@ -36,26 +47,28 @@ export const DeleteConfirmModal: React.FC<DeleteConfirmModalProps> = ({
         left: 0,
         width: '100vw',
         height: '100vh',
-        backgroundColor: 'rgba(0, 0, 0, 0.75)',
+        backgroundColor: 'rgba(0, 0, 0, 0.65)',
         backdropFilter: 'blur(4px)',
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'center',
         zIndex: 9999,
+        padding: '1.5rem',
+        boxSizing: 'border-box',
       }}
       onClick={(e) => e.stopPropagation()} // NÃO fecha ao clicar fora
     >
       <div
         data-testid="delete-modal-content"
         style={{
-          background: 'linear-gradient(135deg, rgba(30, 32, 45, 0.95), rgba(20, 22, 30, 0.98))',
-          border: '1px solid rgba(239, 68, 68, 0.3)',
+          backgroundColor: '#ffffff',
+          border: '1px solid #e2e8f0',
           borderRadius: '16px',
           padding: '2rem',
           maxWidth: '440px',
-          width: '90%',
-          boxShadow: '0 20px 50px rgba(0, 0, 0, 0.6), 0 0 25px rgba(239, 68, 68, 0.2)',
-          color: '#f3f4f6',
+          width: '100%',
+          boxShadow: '0 20px 40px rgba(0, 0, 0, 0.2)',
+          color: '#0f172a',
           textAlign: 'center',
         }}
         onClick={(e) => e.stopPropagation()}
@@ -65,8 +78,8 @@ export const DeleteConfirmModal: React.FC<DeleteConfirmModalProps> = ({
             width: '56px',
             height: '56px',
             borderRadius: '50%',
-            background: 'rgba(239, 68, 68, 0.15)',
-            border: '1px solid rgba(239, 68, 68, 0.3)',
+            backgroundColor: '#fef2f2',
+            border: '1px solid #fecaca',
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'center',
@@ -74,40 +87,41 @@ export const DeleteConfirmModal: React.FC<DeleteConfirmModalProps> = ({
             color: '#ef4444',
           }}
         >
-          <AlertTriangle size={28} />
+          <AlertTriangle size={26} />
         </div>
 
-        <h3 style={{ fontSize: '1.25rem', fontWeight: 600, marginBottom: '0.75rem' }}>
+        <h3 style={{ fontSize: '1.2rem', fontWeight: 700, color: '#0f172a', margin: '0 0 0.65rem' }}>
           {title}
         </h3>
 
-        <p style={{ color: '#9ca3af', fontSize: '0.95rem', marginBottom: '1.75rem', lineHeight: '1.5' }}>
+        <p style={{ color: '#64748b', fontSize: '0.92rem', margin: '0 0 1.75rem', lineHeight: '1.55' }}>
           {description ? (
             description
           ) : itemCount && itemCount > 1 ? (
             <>
-              Tem certeza de que deseja excluir os <strong style={{ color: '#f87171' }}>{itemCount} vídeos selecionados</strong>? Todas as métricas de analytics vinculadas serão apagadas permanentemente.
+              Tem certeza de que deseja excluir os <strong style={{ color: '#dc2626' }}>{itemCount} vídeos selecionados</strong>? Todas as métricas de analytics vinculadas serão apagadas permanentemente.
             </>
           ) : (
             <>
-              Tem certeza de que deseja excluir o vídeo <strong>"{itemName}"</strong>? Todas as métricas de analytics vinculadas serão apagadas permanentemente.
+              Tem certeza de que deseja excluir o vídeo <strong style={{ color: '#0f172a' }}>"{itemName}"</strong>? Todas as métricas de analytics vinculadas serão apagadas permanentemente.
             </>
           )}
         </p>
 
-        <div style={{ display: 'flex', gap: '1rem', justifyContent: 'center' }}>
+        <div style={{ display: 'flex', gap: '0.75rem', justifyContent: 'center' }}>
           <button
             type="button"
             data-testid="delete-modal-cancel"
             onClick={onCancel}
             disabled={loading}
             style={{
-              padding: '0.75rem 1.5rem',
+              padding: '0.68rem 1.35rem',
               borderRadius: '10px',
-              border: '1px solid rgba(255, 255, 255, 0.15)',
-              background: 'rgba(255, 255, 255, 0.05)',
-              color: '#d1d5db',
-              fontWeight: 500,
+              border: '1px solid #cbd5e1',
+              backgroundColor: '#ffffff',
+              color: '#475569',
+              fontSize: '0.9rem',
+              fontWeight: 600,
               cursor: loading ? 'not-allowed' : 'pointer',
               transition: 'all 0.2s',
             }}
@@ -121,14 +135,15 @@ export const DeleteConfirmModal: React.FC<DeleteConfirmModalProps> = ({
             onClick={onConfirm}
             disabled={loading}
             style={{
-              padding: '0.75rem 1.5rem',
+              padding: '0.68rem 1.35rem',
               borderRadius: '10px',
               border: 'none',
-              background: 'linear-gradient(135deg, #ef4444, #dc2626)',
+              backgroundColor: '#ef4444',
               color: '#ffffff',
+              fontSize: '0.9rem',
               fontWeight: 600,
               cursor: loading ? 'not-allowed' : 'pointer',
-              boxShadow: '0 4px 15px rgba(239, 68, 68, 0.4)',
+              boxShadow: '0 2px 6px rgba(239, 68, 68, 0.28)',
               transition: 'all 0.2s',
             }}
           >

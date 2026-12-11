@@ -21,6 +21,7 @@ export interface CreateUserPayload {
 export interface PaginatedResponse<T> {
   items: T[]
   total: number
+  selectable_total?: number
   page: number
   limit: number
   total_pages: number
@@ -69,7 +70,18 @@ export interface SendVerificationCodePayload {
 }
 
 export interface BulkDeletePayload {
+  ids?: string[]
+  select_all?: boolean
+  excluded_ids?: string[]
+  role?: string
+}
+
+export interface BulkSelectionPayload {
   ids: string[]
+  selectAll: boolean
+  excludedIds: string[]
+  role?: string
+  count: number
 }
 
 export interface BulkDeleteResponse {

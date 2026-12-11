@@ -66,11 +66,18 @@ const mockInvitesList: UserInvite[] = [
   },
 ]
 
-const paginate = <T,>(items: T[], page = 1, limit = 10, total?: number): PaginatedResponse<T> => {
+const paginate = <T,>(
+  items: T[],
+  page = 1,
+  limit = 10,
+  total?: number,
+  selectableTotal?: number
+): PaginatedResponse<T> => {
   const realTotal = total ?? items.length
   return {
     items,
     total: realTotal,
+    selectable_total: selectableTotal,
     page,
     limit,
     total_pages: Math.max(1, Math.ceil(realTotal / limit)),
@@ -82,7 +89,7 @@ describe('UserManagementView - Gestão de Usuários e Convites', () => {
     vi.clearAllMocks()
     localStorage.clear()
     vi.mocked(api.fetchUsers).mockResolvedValue(
-      paginate([mockSuperAdmin, mockNormalAdmin, mockStandardUser])
+      paginate([mockSuperAdmin, mockNormalAdmin, mockStandardUser], 1, 10, 3, 2)
     )
     vi.mocked(api.fetchInvites).mockResolvedValue(paginate(mockInvitesList))
     vi.mocked(api.deleteUser).mockResolvedValue({ detail: 'Usuário removido com sucesso.' })
@@ -151,7 +158,14 @@ describe('UserManagementView - Gestão de Usuários e Convites', () => {
     expect(screen.queryByTestId('btn-delete-user-user-super-1')).not.toBeInTheDocument()
   })
 
-  it('permite seleção múltipla e exclusão em lote de usuários', async () => {
+  it('permite seleção global multi-página e exclusão em lote de usuários', async () => {
+    vi.mocked(api.fetchUsers).mockResolvedValue(
+      paginate([mockSuperAdmin, mockNormalAdmin, mockStandardUser], 1, 10, 25, 24)
+    )
+    vi.mocked(api.bulkDeleteUsers).mockResolvedValue({
+      deleted_count: 24,
+      deleted_ids: ['user-admin-2', 'user-std-3'],
+    })
     const showToast = vi.fn()
     render(<UserManagementView currentUser={mockSuperAdmin} showToast={showToast} />)
 
@@ -159,19 +173,22 @@ describe('UserManagementView - Gestão de Usuários e Convites', () => {
       expect(screen.getByTestId('checkbox-user-user-admin-2')).toBeInTheDocument()
     })
 
+    // Seleciona todos os usuários elegíveis de TODAS as páginas (24 de 25, descontando Super Admin)
     fireEvent.click(screen.getByTestId('btn-select-all-users'))
     expect(screen.getByTestId('bulk-actions-bar')).toBeInTheDocument()
-    expect(screen.getByTestId('bulk-count-text')).toHaveTextContent('2 usuários selecionados')
+    expect(screen.getByTestId('bulk-count-text')).toHaveTextContent('24 usuários selecionados')
 
     fireEvent.click(screen.getByTestId('btn-bulk-delete-users'))
     expect(screen.getByText('Excluir Usuários Selecionados')).toBeInTheDocument()
     fireEvent.click(screen.getByText('Sim, Excluir'))
 
     await waitFor(() => {
-      expect(api.bulkDeleteUsers).toHaveBeenCalledWith(
-        expect.arrayContaining(['user-admin-2', 'user-std-3'])
-      )
-      expect(showToast).toHaveBeenCalledWith(expect.stringContaining('2 usuários excluídos com sucesso'))
+      expect(api.bulkDeleteUsers).toHaveBeenCalledWith({
+        select_all: true,
+        excluded_ids: [],
+        role: 'all',
+      })
+      expect(showToast).toHaveBeenCalledWith(expect.stringContaining('24 usuários excluídos com sucesso'))
     })
   })
 
@@ -212,13 +229,17 @@ describe('UserManagementView - Gestão de Usuários e Convites', () => {
       expect(api.fetchInvites).toHaveBeenCalledWith({ page: 1, limit: 20 })
     })
 
-    // Seleciona todos e exclui em lote
+    // Seleciona todos os 12 convites de todas as páginas e exclui em lote
     fireEvent.click(screen.getByTestId('btn-select-all-invites'))
+    expect(screen.getByTestId('bulk-actions-invites-bar')).toHaveTextContent('12 convites selecionados')
     fireEvent.click(screen.getByTestId('btn-bulk-delete-invites'))
     fireEvent.click(screen.getByText('Sim, Excluir'))
 
     await waitFor(() => {
-      expect(api.bulkDeleteInvites).toHaveBeenCalled()
+      expect(api.bulkDeleteInvites).toHaveBeenCalledWith({
+        select_all: true,
+        excluded_ids: [],
+      })
       expect(showToast).toHaveBeenCalledWith(expect.stringContaining('2 convites excluídos com sucesso'))
     })
   })

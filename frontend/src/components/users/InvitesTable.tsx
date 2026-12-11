@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react'
-import type { UserInvite } from '../../types/auth'
+import type { BulkSelectionPayload, UserInvite } from '../../types/auth'
 import { InviteTableRow } from './InviteTableRow'
 import { InvitesBulkActionsBar } from './InvitesBulkActionsBar'
 import { TablePagination } from './TablePagination'
@@ -7,19 +7,21 @@ import { TablePagination } from './TablePagination'
 interface InvitesTableProps {
   invites: UserInvite[]
   total: number
+  selectionResetKey?: number
   page: number
   limit: number
   totalPages: number
   onPageChange: (page: number) => void
   onLimitChange: (limit: number) => void
   onDeleteInvite: (invite: UserInvite) => void
-  onBulkDeleteInvites: (inviteIds: string[]) => void
+  onBulkDeleteInvites: (selection: BulkSelectionPayload) => void
   showToast: (msg: string) => void
 }
 
 export const InvitesTable: React.FC<InvitesTableProps> = ({
   invites,
   total,
+  selectionResetKey = 0,
   page,
   limit,
   totalPages,
@@ -29,36 +31,60 @@ export const InvitesTable: React.FC<InvitesTableProps> = ({
   onBulkDeleteInvites,
   showToast,
 }) => {
+  const [selectAllAcrossPages, setSelectAllAcrossPages] = useState(false)
   const [selectedIds, setSelectedIds] = useState<string[]>([])
+  const [excludedIds, setExcludedIds] = useState<string[]>([])
   const [copiedToken, setCopiedToken] = useState<string | null>(null)
 
+  const effectiveTotal = Math.max(total, invites.length)
+  const selectedCount = selectAllAcrossPages
+    ? Math.max(0, effectiveTotal - excludedIds.length)
+    : selectedIds.length
+
   const allSelected =
-    invites.length > 0 &&
-    invites.every((i) => selectedIds.includes(i.id))
+    effectiveTotal > 0 &&
+    ((selectAllAcrossPages && excludedIds.length === 0) ||
+      (!selectAllAcrossPages && selectedIds.length >= effectiveTotal))
+
+  const isInviteSelected = (inviteId: string) =>
+    selectAllAcrossPages ? !excludedIds.includes(inviteId) : selectedIds.includes(inviteId)
 
   const handleToggleSelectAll = () => {
     if (allSelected) {
-      const pageSet = new Set(invites.map((i) => i.id))
-      setSelectedIds((prev) => prev.filter((id) => !pageSet.has(id)))
-    } else {
-      setSelectedIds((prev) => {
-        const merged = new Set(prev)
-        invites.forEach((i) => merged.add(i.id))
-        return Array.from(merged)
-      })
+      setSelectAllAcrossPages(false)
+      setSelectedIds([])
+      setExcludedIds([])
+    } else if (effectiveTotal > 0) {
+      setSelectAllAcrossPages(true)
+      setSelectedIds([])
+      setExcludedIds([])
     }
   }
 
   useEffect(() => {
-    if (invites.length === 0) {
+    setSelectAllAcrossPages(false)
+    setSelectedIds([])
+    setExcludedIds([])
+  }, [selectionResetKey])
+
+  useEffect(() => {
+    if (total === 0) {
+      setSelectAllAcrossPages(false)
       setSelectedIds([])
+      setExcludedIds([])
     }
-  }, [invites])
+  }, [total])
 
   const handleToggleSelectInvite = (inviteId: string) => {
-    setSelectedIds((prev) =>
-      prev.includes(inviteId) ? prev.filter((id) => id !== inviteId) : [...prev, inviteId]
-    )
+    if (selectAllAcrossPages) {
+      setExcludedIds((prev) =>
+        prev.includes(inviteId) ? prev.filter((id) => id !== inviteId) : [...prev, inviteId]
+      )
+    } else {
+      setSelectedIds((prev) =>
+        prev.includes(inviteId) ? prev.filter((id) => id !== inviteId) : [...prev, inviteId]
+      )
+    }
   }
 
   const handleCopyInviteUrl = async (e: React.MouseEvent, token: string) => {
@@ -96,8 +122,15 @@ export const InvitesTable: React.FC<InvitesTableProps> = ({
       <InvitesBulkActionsBar
         allSelected={allSelected}
         onToggleSelectAll={handleToggleSelectAll}
-        selectedCount={selectedIds.length}
-        onBulkDelete={() => onBulkDeleteInvites(selectedIds)}
+        selectedCount={selectedCount}
+        onBulkDelete={() =>
+          onBulkDeleteInvites({
+            ids: selectAllAcrossPages ? [] : selectedIds,
+            selectAll: selectAllAcrossPages,
+            excludedIds: selectAllAcrossPages ? excludedIds : [],
+            count: selectedCount,
+          })
+        }
         totalCount={total}
       />
 
@@ -145,7 +178,7 @@ export const InvitesTable: React.FC<InvitesTableProps> = ({
                   <InviteTableRow
                     key={invite.id}
                     invite={invite}
-                    isChecked={selectedIds.includes(invite.id)}
+                    isChecked={isInviteSelected(invite.id)}
                     isCopied={copiedToken === invite.token}
                     onToggleSelect={handleToggleSelectInvite}
                     onCopyUrl={handleCopyInviteUrl}

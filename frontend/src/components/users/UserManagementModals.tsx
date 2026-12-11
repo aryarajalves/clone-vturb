@@ -22,11 +22,11 @@ interface UserManagementModalsProps {
   deleteInviteLoading: boolean
   onConfirmDeleteInvite: () => void
   onCancelDeleteInvite: () => void
-  bulkUsersToDelete: string[]
+  bulkUsersCount: number
   bulkDeleteUsersLoading: boolean
   onConfirmBulkDeleteUsers: () => void
   onCancelBulkDeleteUsers: () => void
-  bulkInvitesToDelete: string[]
+  bulkInvitesCount: number
   bulkDeleteInvitesLoading: boolean
   onConfirmBulkDeleteInvites: () => void
   onCancelBulkDeleteInvites: () => void
@@ -50,11 +50,11 @@ export const UserManagementModals: React.FC<UserManagementModalsProps> = ({
   deleteInviteLoading,
   onConfirmDeleteInvite,
   onCancelDeleteInvite,
-  bulkUsersToDelete,
+  bulkUsersCount,
   bulkDeleteUsersLoading,
   onConfirmBulkDeleteUsers,
   onCancelBulkDeleteUsers,
-  bulkInvitesToDelete,
+  bulkInvitesCount,
   bulkDeleteInvitesLoading,
   onConfirmBulkDeleteInvites,
   onCancelBulkDeleteInvites,
@@ -102,20 +102,20 @@ export const UserManagementModals: React.FC<UserManagementModalsProps> = ({
     />
 
     <DeleteConfirmModal
-      isOpen={bulkUsersToDelete.length > 0}
+      isOpen={bulkUsersCount > 0}
       title="Excluir Usuários Selecionados"
-      itemCount={bulkUsersToDelete.length}
-      description={`Tem certeza que deseja excluir os ${bulkUsersToDelete.length} usuários selecionados? Esta ação é irreversível e revogará o acesso de todas essas contas.`}
+      itemCount={bulkUsersCount}
+      description={`Tem certeza que deseja excluir os ${bulkUsersCount} usuários selecionados? Esta ação é irreversível e revogará o acesso de todas essas contas.`}
       loading={bulkDeleteUsersLoading}
       onConfirm={onConfirmBulkDeleteUsers}
       onCancel={onCancelBulkDeleteUsers}
     />
 
     <DeleteConfirmModal
-      isOpen={bulkInvitesToDelete.length > 0}
+      isOpen={bulkInvitesCount > 0}
       title="Excluir Convites Selecionados"
-      itemCount={bulkInvitesToDelete.length}
-      description={`Tem certeza que deseja excluir os ${bulkInvitesToDelete.length} convites selecionados? Todos os links selecionados perderão a validade.`}
+      itemCount={bulkInvitesCount}
+      description={`Tem certeza que deseja excluir os ${bulkInvitesCount} convites selecionados? Todos os links selecionados perderão a validade.`}
       loading={bulkDeleteInvitesLoading}
       onConfirm={onConfirmBulkDeleteInvites}
       onCancel={onCancelBulkDeleteInvites}

@@ -814,3 +814,59 @@ def test_users_and_invites_real_pagination():
         client.post("/users/invites/bulk-delete", headers=headers, json={"ids": created_invite_ids})
 
 
+def test_bulk_delete_select_all_across_pages_users_and_invites():
+    token = get_admin_token()
+    headers = {"Authorization": f"Bearer {token}"}
+    ts = int(datetime.now().timestamp() * 1000)
+
+    # Cria 2 usuários (role=admin) para testar seleção global filtrada + excluded_ids
+    u_keep = client.post("/users/", headers=headers, json={
+        "name": "Admin Manter",
+        "email": f"keep_admin_{ts}@teste.com",
+        "password": "SenhaForte2026!@#",
+        "role": "admin",
+    }).json()
+    u_del = client.post("/users/", headers=headers, json={
+        "name": "Admin Excluir",
+        "email": f"del_admin_{ts}@teste.com",
+        "password": "SenhaForte2026!@#",
+        "role": "admin",
+    }).json()
+
+    # Cria 2 convites para testar select_all com excluded_ids
+    inv_keep = client.post("/users/invites", headers=headers, json={"role": "user", "duration_hours": 24}).json()
+    inv_del = client.post("/users/invites", headers=headers, json={"role": "user", "duration_hours": 24}).json()
+
+    try:
+        # GET /users/ retorna selectable_total descontando o Super Admin
+        list_res = client.get("/users/?page=1&limit=1", headers=headers)
+        assert list_res.status_code == 200
+        list_data = list_res.json()
+        assert list_data["selectable_total"] == list_data["total"] - 1
+
+        # Exclusão global de admins excluindo u_keep (Super Admin continua protegido)
+        bulk_users = client.post("/users/bulk-delete", headers=headers, json={
+            "select_all": True,
+            "role": "admin",
+            "excluded_ids": [u_keep["id"]],
+        })
+        assert bulk_users.status_code == 200
+        bu_data = bulk_users.json()
+        assert u_del["id"] in bu_data["deleted_ids"]
+        assert u_keep["id"] not in bu_data["deleted_ids"]
+
+        # Exclusão global de convites preservando inv_keep
+        bulk_invs = client.post("/users/invites/bulk-delete", headers=headers, json={
+            "select_all": True,
+            "excluded_ids": [inv_keep["id"]],
+        })
+        assert bulk_invs.status_code == 200
+        bi_data = bulk_invs.json()
+        assert inv_del["id"] in bi_data["deleted_ids"]
+        assert inv_keep["id"] not in bi_data["deleted_ids"]
+    finally:
+        client.delete(f"/users/{u_keep['id']}", headers=headers)
+        client.delete(f"/users/invites/{inv_keep['id']}", headers=headers)
+
+
+

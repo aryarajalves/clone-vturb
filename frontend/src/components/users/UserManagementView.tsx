@@ -1,6 +1,6 @@
 import React, { useEffect, useState, useCallback } from 'react'
 import { Users, UserPlus, UserRoundPlus, Lock } from 'lucide-react'
-import type { User, UserInvite } from '../../types/auth'
+import type { BulkSelectionPayload, User, UserInvite } from '../../types/auth'
 import {
   fetchUsers,
   deleteUser,
@@ -37,8 +37,10 @@ export const UserManagementView: React.FC<UserManagementViewProps> = ({
   const [usersLimit, setUsersLimit] = useState(DEFAULT_PAGE_LIMIT)
   const [usersRoleFilter, setUsersRoleFilter] = useState<UserRoleFilter>('all')
   const [usersTotal, setUsersTotal] = useState(0)
+  const [usersSelectableTotal, setUsersSelectableTotal] = useState(0)
   const [usersTotalAll, setUsersTotalAll] = useState(0)
   const [usersTotalPages, setUsersTotalPages] = useState(1)
+  const [usersSelectionResetKey, setUsersSelectionResetKey] = useState(0)
 
   // Estado paginado de Convites Gerados
   const [invites, setInvites] = useState<UserInvite[]>([])
@@ -46,8 +48,9 @@ export const UserManagementView: React.FC<UserManagementViewProps> = ({
   const [invitesLimit, setInvitesLimit] = useState(DEFAULT_PAGE_LIMIT)
   const [invitesTotal, setInvitesTotal] = useState(0)
   const [invitesTotalPages, setInvitesTotalPages] = useState(1)
+  const [invitesSelectionResetKey, setInvitesSelectionResetKey] = useState(0)
 
-  const [loading, setLoading] = useState(true)
+  const [initialLoading, setInitialLoading] = useState(true)
   const [isInviteModalOpen, setIsInviteModalOpen] = useState(false)
   const [isCreateUserModalOpen, setIsCreateUserModalOpen] = useState(false)
 
@@ -59,9 +62,9 @@ export const UserManagementView: React.FC<UserManagementViewProps> = ({
   const [deleteInviteLoading, setDeleteInviteLoading] = useState(false)
 
   // Exclusão em lote
-  const [bulkUsersToDelete, setBulkUsersToDelete] = useState<string[]>([])
+  const [bulkUsersSelection, setBulkUsersSelection] = useState<BulkSelectionPayload | null>(null)
   const [bulkDeleteUsersLoading, setBulkDeleteUsersLoading] = useState(false)
-  const [bulkInvitesToDelete, setBulkInvitesToDelete] = useState<string[]>([])
+  const [bulkInvitesSelection, setBulkInvitesSelection] = useState<BulkSelectionPayload | null>(null)
   const [bulkDeleteInvitesLoading, setBulkDeleteInvitesLoading] = useState(false)
 
   const handleSelectTab = (tab: 'users' | 'invites') => {
@@ -74,6 +77,7 @@ export const UserManagementView: React.FC<UserManagementViewProps> = ({
       const data = await fetchUsers({ page, limit, role })
       setUsers(data.items)
       setUsersTotal(data.total)
+      setUsersSelectableTotal(data.selectable_total ?? data.total)
       if (role === 'all') {
         setUsersTotalAll(data.total)
       }
@@ -99,7 +103,6 @@ export const UserManagementView: React.FC<UserManagementViewProps> = ({
     let active = true
     const run = async () => {
       try {
-        setLoading(true)
         await Promise.all([
           loadUsers(usersPage, usersLimit, usersRoleFilter),
           loadInvites(invitesPage, invitesLimit).catch(() => undefined),
@@ -109,7 +112,7 @@ export const UserManagementView: React.FC<UserManagementViewProps> = ({
         const msg = err instanceof Error ? err.message : 'Erro ao carregar dados de usuários.'
         showToast(msg)
       } finally {
-        if (active) setLoading(false)
+        if (active) setInitialLoading(false)
       }
     }
     run()
@@ -161,16 +164,23 @@ export const UserManagementView: React.FC<UserManagementViewProps> = ({
     }
   }
 
-  // Exclusão em lote de usuários
+  // Exclusão em lote de usuários (suporta seleção global multi-página)
   const handleBulkDeleteUsersConfirm = async () => {
-    if (bulkUsersToDelete.length === 0) return
+    if (!bulkUsersSelection || bulkUsersSelection.count === 0) return
     try {
       setBulkDeleteUsersLoading(true)
-      const res = await bulkDeleteUsers(bulkUsersToDelete)
+      const res = bulkUsersSelection.selectAll
+        ? await bulkDeleteUsers({
+            select_all: true,
+            excluded_ids: bulkUsersSelection.excludedIds,
+            role: bulkUsersSelection.role,
+          })
+        : await bulkDeleteUsers(bulkUsersSelection.ids)
       showToast(
         `${res.deleted_count} ${res.deleted_count === 1 ? 'usuário excluído' : 'usuários excluídos'} com sucesso.`
       )
-      setBulkUsersToDelete([])
+      setBulkUsersSelection(null)
+      setUsersSelectionResetKey((k) => k + 1)
       await loadUsers(usersPage, usersLimit, usersRoleFilter)
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Erro ao excluir usuários em lote.'
@@ -180,16 +190,22 @@ export const UserManagementView: React.FC<UserManagementViewProps> = ({
     }
   }
 
-  // Exclusão em lote de convites
+  // Exclusão em lote de convites (suporta seleção global multi-página)
   const handleBulkDeleteInvitesConfirm = async () => {
-    if (bulkInvitesToDelete.length === 0) return
+    if (!bulkInvitesSelection || bulkInvitesSelection.count === 0) return
     try {
       setBulkDeleteInvitesLoading(true)
-      const res = await bulkDeleteInvites(bulkInvitesToDelete)
+      const res = bulkInvitesSelection.selectAll
+        ? await bulkDeleteInvites({
+            select_all: true,
+            excluded_ids: bulkInvitesSelection.excludedIds,
+          })
+        : await bulkDeleteInvites(bulkInvitesSelection.ids)
       showToast(
         `${res.deleted_count} ${res.deleted_count === 1 ? 'convite excluído' : 'convites excluídos'} com sucesso.`
       )
-      setBulkInvitesToDelete([])
+      setBulkInvitesSelection(null)
+      setInvitesSelectionResetKey((k) => k + 1)
       await loadInvites(invitesPage, invitesLimit)
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Erro ao excluir convites em lote.'
@@ -354,7 +370,7 @@ export const UserManagementView: React.FC<UserManagementViewProps> = ({
       </div>
 
       {/* Conteúdo da Aba */}
-      {loading ? (
+      {initialLoading ? (
         <div style={{ padding: '3rem', textAlign: 'center', color: '#64748b' }}>
           <div>Carregando dados de usuários...</div>
         </div>
@@ -362,6 +378,8 @@ export const UserManagementView: React.FC<UserManagementViewProps> = ({
         <UsersTable
           users={users}
           total={usersTotal}
+          selectableTotal={usersSelectableTotal}
+          selectionResetKey={usersSelectionResetKey}
           page={usersPage}
           limit={usersLimit}
           totalPages={usersTotalPages}
@@ -377,7 +395,7 @@ export const UserManagementView: React.FC<UserManagementViewProps> = ({
           }}
           currentUser={currentUser}
           onDeleteUser={(u) => setUserToDelete(u)}
-          onBulkDeleteUsers={(ids) => setBulkUsersToDelete(ids)}
+          onBulkDeleteUsers={(sel) => setBulkUsersSelection(sel)}
           onUserUpdated={(updated) =>
             setUsers((prev) => prev.map((u) => (u.id === updated.id ? updated : u)))
           }
@@ -388,6 +406,7 @@ export const UserManagementView: React.FC<UserManagementViewProps> = ({
         <InvitesTable
           invites={invites}
           total={invitesTotal}
+          selectionResetKey={invitesSelectionResetKey}
           page={invitesPage}
           limit={invitesLimit}
           totalPages={invitesTotalPages}
@@ -397,7 +416,7 @@ export const UserManagementView: React.FC<UserManagementViewProps> = ({
             setInvitesPage(1)
           }}
           onDeleteInvite={(i) => setInviteToDelete(i)}
-          onBulkDeleteInvites={(ids) => setBulkInvitesToDelete(ids)}
+          onBulkDeleteInvites={(sel) => setBulkInvitesSelection(sel)}
           showToast={showToast}
         />
       )}
@@ -433,14 +452,14 @@ export const UserManagementView: React.FC<UserManagementViewProps> = ({
         deleteInviteLoading={deleteInviteLoading}
         onConfirmDeleteInvite={handleDeleteInviteConfirm}
         onCancelDeleteInvite={() => setInviteToDelete(null)}
-        bulkUsersToDelete={bulkUsersToDelete}
+        bulkUsersCount={bulkUsersSelection?.count ?? 0}
         bulkDeleteUsersLoading={bulkDeleteUsersLoading}
         onConfirmBulkDeleteUsers={handleBulkDeleteUsersConfirm}
-        onCancelBulkDeleteUsers={() => setBulkUsersToDelete([])}
-        bulkInvitesToDelete={bulkInvitesToDelete}
+        onCancelBulkDeleteUsers={() => setBulkUsersSelection(null)}
+        bulkInvitesCount={bulkInvitesSelection?.count ?? 0}
         bulkDeleteInvitesLoading={bulkDeleteInvitesLoading}
         onConfirmBulkDeleteInvites={handleBulkDeleteInvitesConfirm}
-        onCancelBulkDeleteInvites={() => setBulkInvitesToDelete([])}
+        onCancelBulkDeleteInvites={() => setBulkInvitesSelection(null)}
         showToast={showToast}
       />
     </main>

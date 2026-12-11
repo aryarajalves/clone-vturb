@@ -8,6 +8,7 @@ import type {
   InviteValidation,
   RegisterInvitePayload,
   SendVerificationCodePayload,
+  BulkDeletePayload,
   BulkDeleteResponse,
   PaginatedResponse,
 } from '../types/auth'
@@ -432,14 +433,17 @@ export async function sendVerificationCode(payload: SendVerificationCodePayload)
   return res.json()
 }
 
-export async function bulkDeleteUsers(ids: string[]): Promise<BulkDeleteResponse> {
+export async function bulkDeleteUsers(
+  input: string[] | BulkDeletePayload
+): Promise<BulkDeleteResponse> {
+  const body: BulkDeletePayload = Array.isArray(input) ? { ids: input } : input
   const res = await fetch(`${API_BASE}/users/bulk-delete`, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
       ...authHeaders(),
     },
-    body: JSON.stringify({ ids }),
+    body: JSON.stringify(body),
   })
   handleAuthResponse(res)
   if (!res.ok) {
@@ -449,14 +453,17 @@ export async function bulkDeleteUsers(ids: string[]): Promise<BulkDeleteResponse
   return res.json()
 }
 
-export async function bulkDeleteInvites(ids: string[]): Promise<BulkDeleteResponse> {
+export async function bulkDeleteInvites(
+  input: string[] | BulkDeletePayload
+): Promise<BulkDeleteResponse> {
+  const body: BulkDeletePayload = Array.isArray(input) ? { ids: input } : input
   const res = await fetch(`${API_BASE}/users/invites/bulk-delete`, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
       ...authHeaders(),
     },
-    body: JSON.stringify({ ids }),
+    body: JSON.stringify(body),
   })
   handleAuthResponse(res)
   if (!res.ok) {

@@ -173,6 +173,7 @@ def list_users(
             query = query.filter(User.role == role_clean, ~is_super_expr)
 
     total = query.count()
+    selectable_total = query.filter(~is_super_expr, User.id != current_user.id).count()
     total_pages = max(1, math.ceil(total / limit)) if total > 0 else 1
 
     super_admin_first = case((is_super_expr, 0), else_=1)
@@ -196,6 +197,7 @@ def list_users(
     return PaginatedUsersResponse(
         items=items,
         total=total,
+        selectable_total=selectable_total,
         page=page,
         limit=limit,
         total_pages=total_pages,
@@ -449,14 +451,35 @@ def bulk_delete_users(
     db: Session = Depends(get_db),
     current_user: User = Depends(require_super_admin)
 ):
-    """Exclui múltiplos usuários de uma só vez, protegendo o SuperAdmin e o usuário logado."""
-    if not payload.ids:
-        return BulkDeleteResponse(deleted_count=0, deleted_ids=[])
-
+    """Exclui múltiplos usuários de uma só vez (por IDs ou seleção global de todas as páginas), protegendo o SuperAdmin e o usuário logado."""
     official_email = settings.SUPER_ADMIN_EMAIL.strip().lower()
-    users_to_delete = db.query(User).filter(User.id.in_(payload.ids)).all()
-    deleted_ids = []
+    is_super_expr = or_(
+        User.is_super_admin.is_(True),
+        User.role == "super_admin",
+        func.lower(User.email) == official_email,
+    )
 
+    if payload.select_all:
+        query = db.query(User).filter(~is_super_expr, User.id != current_user.id)
+        if payload.role and payload.role.strip().lower() not in ("", "all"):
+            role_clean = payload.role.strip().lower()
+            if role_clean not in ("super_admin", "admin", "user"):
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail="Filtro de função inválido para exclusão em massa."
+                )
+            if role_clean == "super_admin":
+                return BulkDeleteResponse(deleted_count=0, deleted_ids=[])
+            query = query.filter(User.role == role_clean)
+        if payload.excluded_ids:
+            query = query.filter(~User.id.in_(payload.excluded_ids))
+        users_to_delete = query.all()
+    else:
+        if not payload.ids:
+            return BulkDeleteResponse(deleted_count=0, deleted_ids=[])
+        users_to_delete = db.query(User).filter(User.id.in_(payload.ids)).all()
+
+    deleted_ids = []
     for u in users_to_delete:
         if u.is_super_admin or u.role == "super_admin" or u.email.strip().lower() == official_email:
             continue
@@ -475,13 +498,18 @@ def bulk_delete_invites(
     db: Session = Depends(get_db),
     current_user: User = Depends(require_super_admin)
 ):
-    """Exclui múltiplos convites de uma só vez."""
-    if not payload.ids:
-        return BulkDeleteResponse(deleted_count=0, deleted_ids=[])
+    """Exclui múltiplos convites de uma só vez (por IDs ou seleção global de todas as páginas)."""
+    if payload.select_all:
+        query = db.query(UserInvite)
+        if payload.excluded_ids:
+            query = query.filter(~UserInvite.id.in_(payload.excluded_ids))
+        invites_to_delete = query.all()
+    else:
+        if not payload.ids:
+            return BulkDeleteResponse(deleted_count=0, deleted_ids=[])
+        invites_to_delete = db.query(UserInvite).filter(UserInvite.id.in_(payload.ids)).all()
 
-    invites_to_delete = db.query(UserInvite).filter(UserInvite.id.in_(payload.ids)).all()
     deleted_ids = [inv.id for inv in invites_to_delete]
-
     for inv in invites_to_delete:
         db.delete(inv)
 

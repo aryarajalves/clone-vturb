@@ -5,7 +5,7 @@ import {
   Square,
   Filter,
 } from 'lucide-react'
-import type { User } from '../../types/auth'
+import type { BulkSelectionPayload, User } from '../../types/auth'
 import { UserTableRow } from './UserTableRow'
 import { EditUserModal } from './EditUserModal'
 import { TablePagination } from './TablePagination'
@@ -15,6 +15,8 @@ export type UserRoleFilter = 'all' | 'super_admin' | 'admin' | 'user'
 interface UsersTableProps {
   users: User[]
   total: number
+  selectableTotal: number
+  selectionResetKey?: number
   page: number
   limit: number
   totalPages: number
@@ -24,7 +26,7 @@ interface UsersTableProps {
   onRoleFilterChange: (role: UserRoleFilter) => void
   currentUser: User | null
   onDeleteUser: (user: User) => void
-  onBulkDeleteUsers: (userIds: string[]) => void
+  onBulkDeleteUsers: (selection: BulkSelectionPayload) => void
   onUserUpdated?: (user: User) => void
   onResetPasswordUser?: (user: User) => void
   showToast?: (msg: string) => void
@@ -33,6 +35,8 @@ interface UsersTableProps {
 export const UsersTable: React.FC<UsersTableProps> = ({
   users,
   total,
+  selectableTotal,
+  selectionResetKey = 0,
   page,
   limit,
   totalPages,
@@ -47,7 +51,9 @@ export const UsersTable: React.FC<UsersTableProps> = ({
   onResetPasswordUser,
   showToast,
 }) => {
+  const [selectAllAcrossPages, setSelectAllAcrossPages] = useState(false)
   const [selectedIds, setSelectedIds] = useState<string[]>([])
+  const [excludedIds, setExcludedIds] = useState<string[]>([])
   const [userToEdit, setUserToEdit] = useState<User | null>(null)
 
   const isSelectable = (user: User) => {
@@ -64,37 +70,58 @@ export const UsersTable: React.FC<UsersTableProps> = ({
     return users.filter((u) => !u.is_super_admin && u.role !== 'super_admin')
   }, [users, isSuper])
 
-  const selectableUsers = useMemo(() => {
-    return visibleUsers.filter(isSelectable)
-  }, [visibleUsers, currentUser])
+  const pageSelectableCount = useMemo(
+    () => visibleUsers.filter(isSelectable).length,
+    [visibleUsers, currentUser]
+  )
+  const effectiveSelectableTotal = Math.max(selectableTotal, pageSelectableCount)
+
+  const selectedCount = selectAllAcrossPages
+    ? Math.max(0, effectiveSelectableTotal - excludedIds.length)
+    : selectedIds.length
 
   const allSelected =
-    selectableUsers.length > 0 &&
-    selectableUsers.every((u) => selectedIds.includes(u.id))
+    effectiveSelectableTotal > 0 &&
+    ((selectAllAcrossPages && excludedIds.length === 0) ||
+      (!selectAllAcrossPages && selectedIds.length >= effectiveSelectableTotal))
+
+  const isUserSelected = (user: User) => {
+    if (!isSelectable(user)) return false
+    return selectAllAcrossPages
+      ? !excludedIds.includes(user.id)
+      : selectedIds.includes(user.id)
+  }
 
   const handleToggleSelectAll = () => {
     if (allSelected) {
-      const pageSelectableSet = new Set(selectableUsers.map((u) => u.id))
-      setSelectedIds((prev) => prev.filter((id) => !pageSelectableSet.has(id)))
-    } else {
-      setSelectedIds((prev) => {
-        const merged = new Set(prev)
-        selectableUsers.forEach((u) => merged.add(u.id))
-        return Array.from(merged)
-      })
+      setSelectAllAcrossPages(false)
+      setSelectedIds([])
+      setExcludedIds([])
+    } else if (effectiveSelectableTotal > 0) {
+      setSelectAllAcrossPages(true)
+      setSelectedIds([])
+      setExcludedIds([])
     }
   }
 
   const handleToggleSelectUser = (userId: string) => {
-    setSelectedIds((prev) =>
-      prev.includes(userId) ? prev.filter((id) => id !== userId) : [...prev, userId]
-    )
+    if (selectAllAcrossPages) {
+      setExcludedIds((prev) =>
+        prev.includes(userId) ? prev.filter((id) => id !== userId) : [...prev, userId]
+      )
+    } else {
+      setSelectedIds((prev) =>
+        prev.includes(userId) ? prev.filter((id) => id !== userId) : [...prev, userId]
+      )
+    }
   }
 
-  // Limpa seleção quando o filtro de função muda
+  // Limpa seleção quando o filtro de função muda ou após exclusão em lote concluída
   useEffect(() => {
+    setSelectAllAcrossPages(false)
     setSelectedIds([])
-  }, [roleFilter])
+    setExcludedIds([])
+  }, [roleFilter, selectionResetKey])
 
   const handleUserUpdatedSuccess = (updated: User) => {
     if (onUserUpdated) {
@@ -143,7 +170,7 @@ export const UsersTable: React.FC<UsersTableProps> = ({
             <span>{allSelected ? 'Desmarcar Todos' : 'Selecionar Todos'}</span>
           </button>
 
-          {selectedIds.length > 0 && (
+          {selectedCount > 0 && (
             <div
               data-testid="bulk-actions-bar"
               style={{
@@ -160,12 +187,20 @@ export const UsersTable: React.FC<UsersTableProps> = ({
                 data-testid="bulk-count-text"
                 style={{ fontSize: '0.85rem', fontWeight: 600, color: '#dc2626' }}
               >
-                {selectedIds.length} {selectedIds.length === 1 ? 'usuário selecionado' : 'usuários selecionados'}
+                {selectedCount} {selectedCount === 1 ? 'usuário selecionado' : 'usuários selecionados'}
               </span>
               <button
                 type="button"
                 data-testid="btn-bulk-delete-users"
-                onClick={() => onBulkDeleteUsers(selectedIds)}
+                onClick={() =>
+                  onBulkDeleteUsers({
+                    ids: selectAllAcrossPages ? [] : selectedIds,
+                    selectAll: selectAllAcrossPages,
+                    excludedIds: selectAllAcrossPages ? excludedIds : [],
+                    role: roleFilter,
+                    count: selectedCount,
+                  })
+                }
                 style={{
                   display: 'flex',
                   alignItems: 'center',
@@ -266,7 +301,7 @@ export const UsersTable: React.FC<UsersTableProps> = ({
                     key={user.id}
                     user={user}
                     currentUser={currentUser}
-                    isSelected={selectedIds.includes(user.id)}
+                    isSelected={isUserSelected(user)}
                     isSelectable={isSelectable(user)}
                     onToggleSelect={handleToggleSelectUser}
                     onEdit={(u) => setUserToEdit(u)}

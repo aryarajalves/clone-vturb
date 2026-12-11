@@ -26,6 +26,7 @@ class CreateUserRequest(BaseModel):
 class PaginatedUsersResponse(BaseModel):
     items: list[UserResponse]
     total: int
+    selectable_total: int = 0
     page: int
     limit: int
     total_pages: int
@@ -79,7 +80,10 @@ class SendVerificationCodeResponse(BaseModel):
     message: str
 
 class BulkDeleteRequest(BaseModel):
-    ids: list[str]
+    ids: list[str] = Field(default_factory=list)
+    select_all: bool = False
+    excluded_ids: list[str] = Field(default_factory=list)
+    role: Optional[str] = Field(default=None, max_length=50)
 
 class BulkDeleteResponse(BaseModel):
     deleted_count: int
