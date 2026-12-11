@@ -158,6 +158,20 @@ export const ContainerLogsTab: React.FC<ContainerLogsTabProps> = ({ showToast })
     showToast(`Download de ${selectedContainer.name}_logs.log iniciado.`)
   }
 
+const formatContainerDisplayName = (service: string, rawName: string): string => {
+  const svc = (service || '').trim().toLowerCase()
+  if (svc === 'backend') return 'Backend'
+  if (svc === 'frontend') return 'Frontend'
+  if (svc === 'worker') return 'Worker'
+
+  // Remove sufixo Swarm ".1.<hash>" e prefixos de stack (ex.: "clone-vturb_backend.1.45l188..." -> "Backend")
+  const withoutSwarmHash = (rawName || '').split('.')[0]
+  const cleanPart = withoutSwarmHash.includes('_')
+    ? withoutSwarmHash.split('_').pop() || withoutSwarmHash
+    : withoutSwarmHash
+  return cleanPart ? cleanPart.charAt(0).toUpperCase() + cleanPart.slice(1) : rawName
+}
+
   if (loadingContainers) {
     return (
       <div style={{ padding: '3rem', textAlign: 'center', color: '#64748b' }}>
@@ -209,10 +223,12 @@ export const ContainerLogsTab: React.FC<ContainerLogsTabProps> = ({ showToast })
         {containers.map((c) => {
           const isSelected = c.id === selectedId
           const isRunning = c.state === 'running'
+          const displayName = formatContainerDisplayName(c.service, c.name)
           return (
             <button
               key={c.id}
               type="button"
+              title={c.name}
               data-testid={`container-card-${c.service}`}
               onClick={() => setSelectedId(c.id)}
               style={{
@@ -225,14 +241,29 @@ export const ContainerLogsTab: React.FC<ContainerLogsTabProps> = ({ showToast })
                 display: 'flex',
                 flexDirection: 'column',
                 gap: '0.35rem',
+                minWidth: 0,
+                overflow: 'hidden',
                 boxShadow: isSelected ? '0 2px 8px rgba(2, 132, 199, 0.12)' : '0 1px 2px rgba(0,0,0,0.03)',
                 transition: 'all 0.15s',
               }}
             >
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.5rem' }}>
-                <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem', fontWeight: 700, fontSize: '0.95rem', color: '#0f172a' }}>
-                  <Box size={16} color={isSelected ? '#0284c7' : '#64748b'} />
-                  <span>{c.name}</span>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.5rem', width: '100%', minWidth: 0 }}>
+                <span
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '0.4rem',
+                    fontWeight: 700,
+                    fontSize: '0.95rem',
+                    color: '#0f172a',
+                    minWidth: 0,
+                    overflow: 'hidden',
+                  }}
+                >
+                  <Box size={16} color={isSelected ? '#0284c7' : '#64748b'} style={{ flexShrink: 0 }} />
+                  <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                    {displayName}
+                  </span>
                 </span>
                 <span
                   style={{
@@ -242,6 +273,7 @@ export const ContainerLogsTab: React.FC<ContainerLogsTabProps> = ({ showToast })
                     borderRadius: '999px',
                     backgroundColor: isRunning ? '#dcfce7' : '#fee2e2',
                     color: isRunning ? '#15803d' : '#b91c1c',
+                    flexShrink: 0,
                   }}
                 >
                   {isRunning ? 'Online' : c.state}
