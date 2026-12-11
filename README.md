@@ -1,6 +1,6 @@
-# Smart VSL - Player de Alta Conversão e Hospedagem de Vídeos `v1.1.6`
+# Smart VSL - Player de Alta Conversão e Hospedagem de Vídeos `v1.1.7`
 
-[![Versão](https://img.shields.io/badge/versão-1.1.6-blue.svg)](README.md)
+[![Versão](https://img.shields.io/badge/versão-1.1.7-blue.svg)](README.md)
 [![Docker](https://img.shields.io/badge/docker-ready-2496ED.svg?logo=docker&logoColor=white)](docker/docker-compose-prod.yml)
 [![Testes](https://img.shields.io/badge/testes-100%25%20passando-success.svg)](README.md)
 
@@ -249,8 +249,11 @@ npm test
 
 | Imagem | Versão Atual | Descrição |
 |---|---|---|
-| `aryalvesfernandes/clone-vturb:frontend-1.1.6` | `1.1.6` | Frontend React + Vite compilado servido via Nginx Alpine com Code Splitting, White Label e Embed |
-| `aryalvesfernandes/clone-vturb:backend-1.1.6` | `1.1.6` | API FastAPI + Worker Redis Write-Behind, Servidor e Logs, Auditoria, White Label e telemetria escalável |
+| `aryalvesfernandes/clone-vturb:frontend-1.1.7` | `1.1.7` | Frontend React + Vite compilado servido via Nginx Alpine com Code Splitting, White Label e Embed |
+| `aryalvesfernandes/clone-vturb:backend-1.1.7` | `1.1.7` | API FastAPI + Worker Redis Write-Behind, Servidor e Logs, Auditoria, White Label e telemetria escalável |
+
+### 🚀 Novidades da Versão 1.1.7
+- **Logs dos Contêineres (Docker Swarm):** formatação amigável dos nomes nos cards (**Backend**, **Worker**, **Frontend**) com tooltip do nome completo da task e proteção contra overflow visual.
 
 ### 🚀 Novidades da Versão 1.1.6
 - **Servidor e Logs (Super Admin):** painel unificado em 5 abas — *Infraestrutura & Recursos* (CPU, RAM, conexões e tamanho do PostgreSQL, picos diários em BRT e alertas Webhook), *Backup Automático (S3)*, *Logs dos Contêineres* ao vivo, *Auditoria da Plataforma* (saúde de vídeos/mídias, profiler SQL, varredura de telas e botões, *Copiar Problemas* e *Abrir Vídeo*) e *Erros HTTP* (captura automática de erros 4xx/5xx + falhas de domínio bloqueado e carregamento de mídia no player, com horário de Brasília e exclusão em massa multi-página).
