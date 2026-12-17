@@ -42,6 +42,10 @@ PUBLIC_ROUTE_ALLOWLIST: Dict[str, Set[Tuple[str, str]]] = {
         ("post", "/lead-play"),
         ("post", "/{video_id}/lead-play"),
     },
+    # Player embutido do visitante reporta domínio bloqueado / falha de mídia (sem login)
+    "http_errors.py": {("post", "/player-report")},
+    # Marca (logo/cores) lida pelas telas de login e convite antes da autenticação
+    "white_label.py": {("get", "")},
 }
 
 RATE_LIMITED_ROUTES: Dict[str, Set[Tuple[str, str]]] = {
@@ -60,6 +64,7 @@ RATE_LIMITED_ROUTES: Dict[str, Set[Tuple[str, str]]] = {
         ("post", "/lead-play"),
         ("post", "/{video_id}/lead-play"),
     },
+    "http_errors.py": {("post", "/player-report")},
     "backups.py": {
         ("post", "/create"),
         ("post", "/{backup_id}/restore"),
