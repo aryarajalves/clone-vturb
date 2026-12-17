@@ -139,7 +139,7 @@ Documento de referência para decisões de arquitetura e produto do ProjetoVturb
   - Todas as senhas de usuários são criptografadas com o algoritmo vencedor do Password Hashing Competition: **Argon2id** (via `argon2-cffi`).
   - Parâmetros de proteção estritos: custo de memória de 64 MB (`memory_cost=65536`), 3 iterações (`time_cost=3`) e 4 threads de paralelismo (`parallelism=4`).
 - [x] **Proteção de Rotas com Tokens JWT**:
-  - Todos os endpoints administrativos do dashboard exigem cabeçalho `Authorization: Bearer <token>`. Duração padrão de 24 horas (`JWT_ACCESS_TOKEN_EXPIRE_HOURS=24h`).
+  - Todos os endpoints administrativos do dashboard exigem cabeçalho `Authorization: Bearer <token>`. Duração configurável por `JWT_ACCESS_TOKEN_EXPIRE_HOURS`: padrão `0` (sem expiração); a stack de produção usa `24h`.
 - [x] **Interface de Login e Topbar**:
   - Layout dividido em 2 colunas: formulário à esquerda e showcase à direita.
   - Topbar inclui o e-mail do usuário logado, badge de perfil e botão "Sair".

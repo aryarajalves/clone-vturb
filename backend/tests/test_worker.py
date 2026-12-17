@@ -72,3 +72,34 @@ def test_main_healthcheck_cli_exit_codes(tmp_path, monkeypatch):
     with pytest.raises(SystemExit) as exc_ok:
         worker.main(["--healthcheck"])
     assert exc_ok.value.code == 0
+
+
+def test_healthcheck_does_not_import_heavy_modules():
+    """O healthcheck roda num processo novo a cada 30s e não pode carregar banco/models/Redis."""
+    import os
+    import subprocess
+    import sys
+    from pathlib import Path
+
+    backend_dir = Path(__file__).resolve().parent.parent
+    code = (
+        "import sys\n"
+        "from app import worker\n"
+        "try:\n"
+        "    worker.main(['--healthcheck'])\n"
+        "except SystemExit:\n"
+        "    pass\n"
+        "heavy = [m for m in ('app.core.database', 'app.services.telemetry_buffer', 'app.models.video', 'sqlalchemy') if m in sys.modules]\n"
+        "print(','.join(heavy))\n"
+    )
+    result = subprocess.run(
+        [sys.executable, "-c", code],
+        cwd=backend_dir,
+        capture_output=True,
+        text=True,
+        timeout=30,
+        env={**os.environ, "PYTHONPATH": str(backend_dir)},
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.strip() == "", f"Módulos pesados importados no healthcheck: {result.stdout.strip()}"

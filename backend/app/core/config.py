@@ -10,6 +10,11 @@ if env_file.exists():
 else:
     load_dotenv()
 
+def parse_expire_hours(raw: str | None) -> int:
+    """Converte JWT_ACCESS_TOKEN_EXPIRE_HOURS ("24", "24h", "", None) em horas. Padrão 0 = sem expiração."""
+    return int((raw or "0").lower().replace("h", "").strip() or "0")
+
+
 class Settings:
     PROJECT_NAME: str = "ProjetoVturb"
     ENVIRONMENT: str = "development"
@@ -55,9 +60,7 @@ class Settings:
     JWT_SECRET_KEY: str = os.getenv("JWT_SECRET_KEY", "sua-chave-secreta-super-segura-vturb-jwt-2026")
     JWT_ALGORITHM: str = "HS256"
     # 0 = token sem expiração (infinito); número positivo (ex.: 24 ou 24h) = expira após X horas
-    JWT_ACCESS_TOKEN_EXPIRE_HOURS: int = int(
-        os.getenv("JWT_ACCESS_TOKEN_EXPIRE_HOURS", "0").lower().replace("h", "").strip() or "0"
-    )
+    JWT_ACCESS_TOKEN_EXPIRE_HOURS: int = parse_expire_hours(os.getenv("JWT_ACCESS_TOKEN_EXPIRE_HOURS"))
 
     # Integração Brevo (Envio de E-mails com Código de Validação)
     BREVO_API_KEY: str = os.getenv("BREVO_API_KEY", "")

@@ -8,8 +8,11 @@ from pathlib import Path
 from typing import Optional
 
 from app.core.config import settings
-from app.core.database import SessionLocal
-from app.services.telemetry_buffer import telemetry_buffer
+
+# IMPORTANTE: não importar app.core.database, app.services.telemetry_buffer nem models
+# no topo do módulo. O healthcheck (`python -m app.worker --healthcheck`) roda a cada 30s
+# num processo novo e precisa ser leve: com os imports pesados ele levava ~3s e estourava
+# o timeout do Swarm sob contenção de CPU, fazendo o worker receber SIGTERM.
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("projetovturb.worker")
@@ -75,6 +78,9 @@ def check_worker_health(
 
 def run_worker_cycle() -> dict:
     """Executa um ciclo único de flush do Redis para o PostgreSQL."""
+    from app.core.database import SessionLocal
+    from app.services.telemetry_buffer import telemetry_buffer
+
     if not telemetry_buffer.is_enabled():
         return {"events_flushed": 0, "progress_flushed": 0, "skipped": True}
     return telemetry_buffer.flush_to_postgres(
@@ -100,6 +106,8 @@ def main(argv: Optional[list[str]] = None) -> None:
         if not healthy:
             logger.error(f"Healthcheck do worker falhou: {detail}")
         sys.exit(0 if healthy else 1)
+
+    from app.services.telemetry_buffer import telemetry_buffer
 
     _running = True
     signal.signal(signal.SIGTERM, _handle_stop_signal)

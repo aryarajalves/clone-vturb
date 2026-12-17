@@ -2,7 +2,7 @@
 import os
 import yaml
 from pathlib import Path
-from app.core.config import Settings, settings
+from app.core.config import Settings, parse_expire_hours, settings
 from app.main import init_db
 
 def test_production_environment_variables_settings():
@@ -22,7 +22,9 @@ def test_production_environment_variables_settings():
     assert hasattr(s, "JWT_SECRET_KEY")
     assert hasattr(s, "JWT_ACCESS_TOKEN_EXPIRE_HOURS")
     assert isinstance(s.JWT_ACCESS_TOKEN_EXPIRE_HOURS, int)
-    assert s.JWT_ACCESS_TOKEN_EXPIRE_HOURS == 24
+    # O valor real vem do .env/ambiente (0 = sem expiração, padrão; produção usa 24h).
+    # Não fixar 24 aqui: o teste quebrava dependendo do .env local.
+    assert s.JWT_ACCESS_TOKEN_EXPIRE_HOURS >= 0
 
     # 4. Backblaze B2 / S3
     assert hasattr(s, "BACKBLAZE_KEY_ID")
@@ -102,6 +104,10 @@ def test_docker_compose_production_structure():
         assert worker.get("command") == ["python", "-m", "app.worker"]
         assert "healthcheck" in worker
         assert worker["healthcheck"].get("test") == ["CMD", "python", "-m", "app.worker", "--healthcheck"]
+        # Folga para o healthcheck sob contenção de CPU no servidor compartilhado
+        assert worker["healthcheck"].get("timeout") == "15s"
+        assert worker["healthcheck"].get("retries") == 5
+        assert worker.get("stop_grace_period") == "30s"
         assert worker.get("networks") == ["network_swarm_public"]
         assert worker.get("hostname") == "{{.Service.Name}}.{{.Task.Slot}}"
         assert "environment" in worker
@@ -118,3 +124,13 @@ def test_docker_compose_production_structure():
         worker_env_keys = [e.split("=")[0] if isinstance(e, str) else e for e in worker["environment"]]
         assert set(backend_env_keys) == set(frontend_env_keys)
         assert set(backend_env_keys) == set(worker_env_keys)
+
+
+def test_parse_jwt_expire_hours():
+    """Padrão sem expiração (0) e formatos aceitos no .env ("24", "24h", "24H")."""
+    assert parse_expire_hours(None) == 0
+    assert parse_expire_hours("") == 0
+    assert parse_expire_hours("0") == 0
+    assert parse_expire_hours("24") == 24
+    assert parse_expire_hours("24h") == 24
+    assert parse_expire_hours(" 48H ") == 48
